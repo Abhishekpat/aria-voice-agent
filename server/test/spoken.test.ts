@@ -5,7 +5,7 @@ import { isClearYes, normalizeLast4, normalizeOrderId, clarifyNumbers } from "..
 test("order IDs are understood however they are said", () => {
   const same = [
     "ORD-103", "ord 103", "ORD103", "103", 103, "O R D 1 0 3", "o.r.d. 103", "order one zero three",
-    "one oh three", "one hundred three", "one hundred and three", "ek sau teen", "order ek zero teen",
+    "one oh three", "COD103", "one hundred three", "one hundred and three", "ek sau teen", "order ek zero teen",
     "एक सौ तीन", "१०३", "एक ज़ीरो तीन", "वन ज़ीरो थ्री",
   ];
   for (const said of same) assert.equal(normalizeOrderId(said), "ORD-103", String(said));

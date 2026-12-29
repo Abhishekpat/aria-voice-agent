@@ -18,8 +18,8 @@ export interface SttStream {
 }
 type Provider = { name: string; key: string; open(events: SttEvents): Promise<SttStream> };
 
-// "ORD" is left out on purpose: with it in the list, lone digits were written down as "ORD".
-const KEY_TERMS = ["Aura Skincare", "COD", "UPI", "serum", "sunscreen", "toner"];
+// No hint words on purpose. With "COD" and "serum" as hints, "cancel कर दो" was heard as "COD कर दो" and
+// "toner" as "serum". The same recordings without hints were all heard correctly.
 const CONNECT_TIMEOUT_MS = 5000;
 
 /** Opens a socket and resolves once it is usable. `read` turns one provider message into our events. */
@@ -61,7 +61,6 @@ function openDeepgram(events: SttEvents): Promise<SttStream> {
     model: "flux-general-multi", encoding: "linear16", sample_rate: "16000", eot_threshold: "0.7", eot_timeout_ms: "3000",
   });
   for (const hint of ["en", "hi"]) query.append("language_hint", hint);
-  for (const term of KEY_TERMS) query.append("keyterm", term);
   return openSocket("Deepgram", `wss://api.in.deepgram.com/v2/listen?${query}`, { Authorization: `Token ${config.deepgramKey}` },
     JSON.stringify({ type: "CloseStream" }), events, (message, fail) => {
       if (message.type === "Error") return fail(new Error(`Deepgram: ${message.description ?? message.code}`));
@@ -77,7 +76,6 @@ function openSarvam(events: SttEvents): Promise<SttStream> {
   const query = new URLSearchParams({
     model: "saaras:v4", language_code: "auto", mode: "codemix", stream_type: "fast", endpointing: "vad",
     encoding: "linear16", sample_rate: "16000", threshold: "0.5", silence_duration_ms: String(config.endOfTurnMs), min_speech_duration_ms: "120",
-    keyterms: JSON.stringify(KEY_TERMS),
   });
   return openSocket("Sarvam", `wss://api.sarvam.ai/speech-to-text-realtime/ws?${query}`, { "Api-Subscription-Key": config.sarvamKey },
     JSON.stringify({ event: "end" }), events, (message, fail) => {

@@ -156,7 +156,8 @@ function numbersAsDigits(text: string): string {
 export function normalizeOrderId(input: unknown): string | null {
   if (typeof input !== "string" && typeof input !== "number") return null;
   const cleaned = String(input).replace(/\bo\s*\.?\s*r\s*\.?\s*d\b\.?/gi, " ").replace(/ord(er)?/gi, " ");
-  const digits = spokenDigits(cleaned);
+  // "COD101" is a misheard "ORD 101". Reading it is safe, because the phone digits must still match.
+  const digits = spokenDigits(cleaned.replace(/(\p{L})(?=\d)/gu, "$1 "));
   return /^\d{3}$/.test(digits) ? `ORD-${digits}` : null;
 }
 

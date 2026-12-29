@@ -103,6 +103,10 @@ async function call(name: string, lines: string[]): Promise<number[]> {
 
 const wanted = process.argv[2];
 const chosen = Object.entries(SCRIPTS).filter(([name]) => !wanted || name === wanted);
+// Fresh orders before and after, so the cancellation is real and the demo data is left as it was.
+const resetOrders = () => fetch(`http://localhost:${config.port}/api/orders/reset`, { method: "POST" });
+await resetOrders();
 const all = (await Promise.all(chosen.map(([name, lines]) => call(name, lines)))).flat().sort((a, b) => a - b);
+await resetOrders();
 console.log(`\nMedian response ${all[Math.floor(all.length / 2)]} ms, slowest ${all.at(-1)} ms, over ${all.length} replies.`);
 process.exit(0);
