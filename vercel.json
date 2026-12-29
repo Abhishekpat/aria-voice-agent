@@ -1,0 +1,13 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist/web",
+  "regions": ["bom1"],
+  "functions": { "api/server.ts": { "maxDuration": 300 } },
+  "rewrites": [
+    { "source": "/api/(.*)", "destination": "/api/server" },
+    { "source": "/ws", "destination": "/api/server" },
+    { "source": "/healthz", "destination": "/api/server" }
+  ]
+}

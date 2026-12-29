@@ -1,5 +1,6 @@
 // Turns each /ws connection into one call, and writes the record and score when it ends.
 import type { Server } from "node:http";
+import { waitUntil } from "@vercel/functions";
 import { WebSocketServer, type WebSocket } from "ws";
 import { cleanSettings, config, missingKeys } from "./config.ts";
 import type { Database } from "./db.ts";
@@ -30,8 +31,8 @@ const LIVE_SERVICES = { chat: streamChat, openStt, createVoice: (): CallDeps["vo
 
 export class CallServer {
   private readonly live = new Set<CallSession>();
-  /** Records and scores being written right now. A restart waits for them. */
-  private readonly reviews = new Set<Promise<void>>();
+  /** Records, scores and strips being written right now. A restart waits for them. */
+  private readonly saving = new Set<Promise<void>>();
   private readonly strips = new Map<string, Buffer>();
   private readonly db: Database;
   private readonly services: typeof LIVE_SERVICES;
@@ -56,6 +57,9 @@ export class CallServer {
     const send = (message: ServerMessage) => { if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(message)); };
     const refuse = (code: ErrorCode, message: string) => { send({ type: "error", code, message }); socket.close(); };
     const ping = setInterval(() => socket.ping(), PING_MS);
+    // Vercel may pause the server once the caller is gone. This asks it to wait. Elsewhere it does nothing.
+    const done = Promise.withResolvers<void>();
+    waitUntil(done.promise);
 
     const start = async (message: Extract<ClientMessage, { type: "start" }>) => {
       starting = true;
@@ -71,8 +75,7 @@ export class CallServer {
           this.live.delete(session!);
           finishedId = id;
           setTimeout(() => socket.close(), STRIP_WAIT_MS);
-          const review = this.review(id, session!).finally(() => this.reviews.delete(review));
-          this.reviews.add(review);
+          this.track(this.review(id, session!));
         },
       });
       this.live.add(session);
@@ -95,7 +98,7 @@ export class CallServer {
           refuse("SERVER_ERROR", "The call could not start. Please try again.");
         });
       } else if (message.type === "strip" && finishedId) {
-        void this.saveStrip(finishedId, message.strip, message.overview);
+        this.track(this.saveStrip(finishedId, message.strip, message.overview));
       } else {
         session?.onMessage(message);
       }
@@ -103,8 +106,13 @@ export class CallServer {
     socket.on("error", (error) => console.warn("[ws]", error.message));
     socket.on("close", () => {
       clearInterval(ping);
-      void session?.end("DISCONNECTED");
+      void Promise.resolve(session?.end("DISCONNECTED")).then(() => Promise.all(this.saving)).finally(done.resolve);
     });
+  }
+
+  private track(work: Promise<void>): void {
+    this.saving.add(work);
+    void work.finally(() => this.saving.delete(work));
   }
 
   /** Runs after the customer has hung up, so it never slows a call down. */
@@ -148,6 +156,6 @@ export class CallServer {
 
   async stop(): Promise<void> {
     await Promise.all([...this.live].map((session) => session.end("DISCONNECTED")));
-    await Promise.all(this.reviews);
+    await Promise.all(this.saving);
   }
 }

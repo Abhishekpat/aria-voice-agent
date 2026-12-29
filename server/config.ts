@@ -20,7 +20,8 @@ export const config = {
   /** Silence after which the customer's turn is over. Shorter answers sooner but cuts in more often. */
   endOfTurnMs: Number(env("END_OF_TURN_MS")) || 300,
   /** Protects the free credits behind a public link. */
-  maxCallMinutes: 8,
+  /** Vercel closes every connection after 5 minutes. Stopping at 4 leaves time to say goodbye and save. */
+  maxCallMinutes: env("VERCEL") ? 4 : 8,
   maxLiveCalls: 4,
 };
 

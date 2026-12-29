@@ -1,14 +1,8 @@
-// Starts everything: the database, the web pages, the API and the call socket.
-import { createServer } from "node:http";
+// Runs the app on a laptop, or on any host that keeps a server running.
+import { createApp } from "./app.ts";
 import { config, missingKeys } from "./config.ts";
-import { Database } from "./db.ts";
-import { handleHttp } from "./http.ts";
-import { CallServer } from "./calls.ts";
 
-const db = await Database.open({ localDir: ".data", ...(config.databaseUrl && { url: config.databaseUrl }) });
-const calls = new CallServer(db);
-const server = createServer((request, response) => void handleHttp(request, response, db, calls));
-calls.attach(server);
+const { server, calls, db } = await createApp();
 
 server.listen(config.port, () => {
   console.log(`Aria is ready on http://localhost:${config.port}`);
