@@ -49,6 +49,8 @@ export interface ToolEvent {
   ok: boolean;
   code: string;
   at: number;
+  /** The last transcript line when the tool ran, so the screen and the score can place it. */
+  afterLine: number;
 }
 
 /** What a tool hands back to the model. `say` is guidance, never a script. */
@@ -120,4 +122,43 @@ export interface StoredCall {
   events: ToolEvent[];
   handoff: Handoff | null;
   record: CallRecord | null;
+  quality: QualityReport | null;
+  /** 120 columns x 2 lanes (customer, Aria) of loudness, base64. Draws the small strip in history. */
+  overview: string | null;
+}
+
+/**
+ * Call quality score (Section 4, option C).
+ * CODE checks compare the transcript with tool results. AI checks need judgement,
+ * and only count when their quote is found word for word in the transcript.
+ */
+export interface QualityCheck {
+  id: string;
+  label: string;
+  weight: number;
+  marksLost: number;
+  judgedBy: "CODE" | "AI";
+  status: "PASS" | "FAIL" | "NOT_APPLICABLE" | "NOT_REVIEWED";
+}
+
+export interface QualityFinding {
+  checkId: string;
+  /** Transcript line number, and the exact words in it that lost the marks. */
+  line: number;
+  quote: string;
+  marksLost: number;
+  reason: string;
+  /** What Aria should have said or done. */
+  expected: string;
+  /** KNOWLEDGE_GAP: fix the policies. AGENT_ERROR: fix Aria. */
+  cause: "KNOWLEDGE_GAP" | "AGENT_ERROR";
+}
+
+export interface QualityReport {
+  /** 0 to 100 over the checks that applied. Null when there was nothing to score. */
+  score: number | null;
+  /** A data leak, an unconfirmed cancellation or an invented policy caps the score. */
+  critical: boolean;
+  checks: QualityCheck[];
+  findings: QualityFinding[];
 }

@@ -44,7 +44,7 @@ const SCHEMA = [
 const toOrder = (row: Row): Order => ({ ...(row.details as Order), status: row.status as Order["status"] });
 
 const toCall = (row: Row): StoredCall => ({
-  endReason: null, transcript: [], events: [], handoff: null, record: null,
+  endReason: null, transcript: [], events: [], handoff: null, record: null, quality: null, overview: null,
   ...(row.body as Partial<StoredCall>),
   id: row.id as string,
   startedAt: new Date(row.started_at as string).toISOString(),

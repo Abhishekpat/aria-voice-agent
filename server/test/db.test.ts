@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { Database, type CallBody } from "../db.ts";
 
 const body = (text: string): CallBody => ({
-  endReason: "CUSTOMER", events: [], handoff: null, record: null,
+  endReason: "CUSTOMER", events: [], handoff: null, record: null, quality: null, overview: null,
   transcript: [{ n: 1, role: "customer", text, atMs: 1200 }],
 });
 

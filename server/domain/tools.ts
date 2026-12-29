@@ -13,6 +13,8 @@ export interface OrderStore {
 export interface CallState {
   /** Counts customer turns. Used to prove the customer spoke after being asked to confirm. */
   customerTurn: number;
+  /** Number of the latest transcript line. */
+  line: number;
   lastCustomerText: string;
   verifiedOrderIds: Set<string>;
   verifiedCustomer: string | null;
@@ -27,7 +29,7 @@ export const MAX_FAILED_VERIFICATIONS = 3;
 
 export function newCallState(): CallState {
   return {
-    customerTurn: 0, lastCustomerText: "", verifiedOrderIds: new Set(), verifiedCustomer: null,
+    customerTurn: 0, line: 0, lastCustomerText: "", verifiedOrderIds: new Set(), verifiedCustomer: null,
     activeOrderId: null, failedVerifications: 0, pendingCancel: null, handoff: null, events: [],
   };
 }
@@ -192,6 +194,6 @@ export async function runTool(name: string, args: Args, state: CallState, store:
       say: "Our order system did not respond. Apologise, do not guess the answer, and offer to connect them to a person.",
     };
   }
-  state.events.push({ tool: name as ToolName, args, ok: result.ok, code: result.code, at: Date.now() });
+  state.events.push({ tool: name as ToolName, args, ok: result.ok, code: result.code, at: Date.now(), afterLine: state.line });
   return result;
 }
