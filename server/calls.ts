@@ -45,7 +45,6 @@ export class CallServer {
   private readonly dropped = new Set<CallSession>();
   /** Records, scores and strips being written right now. A restart waits for them. */
   private readonly saving = new Set<Promise<void>>();
-  private readonly strips = new Map<string, Buffer>();
   private readonly db: Database;
   private readonly services: typeof LIVE_SERVICES;
 

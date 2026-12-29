@@ -12,7 +12,18 @@ import { SCENARIOS, type Outcome, type Scenario } from "./scenarios.ts";
 /** Leaves room for one sentence more than asked for, not for a speech. */
 const LONGEST_REPLY_WORDS = { Short: 50, Detailed: 90 };
 const AT_ONCE = 5;
-const REPLY_LIMIT_MS = 20_000;
+const REPLY_LIMIT_MS = 60_000;
+/** Sarvam refuses more than 60 requests a minute, and a refused request says nothing about Aria. */
+const BETWEEN_REQUESTS_MS = 1200;
+let nextRequestAt = 0;
+
+/** Waits for this request's place in the line, and returns how long that took. */
+async function waitForPlace(): Promise<number> {
+  const wait = Math.max(0, nextRequestAt - Date.now());
+  nextRequestAt = Date.now() + wait + BETWEEN_REQUESTS_MS;
+  await new Promise((resolve) => setTimeout(resolve, wait));
+  return wait;
+}
 
 if (!config.sarvamKey && !config.geminiKey) {
   console.error("Add SARVAM_API_KEY or GEMINI_API_KEY to .env first.");
@@ -32,7 +43,11 @@ async function play(scenario: Scenario): Promise<Played> {
   let askedAt = 0;
 
   const session: CallSession = new CallSession("CALL-0000", { ...DEFAULT_SETTINGS, ...scenario.settings }, {
-    store, chat: streamChat, silenceMs: 600_000, sendAudio() {}, onEnded() {},
+    store, silenceMs: 600_000, sendAudio() {}, onEnded() {},
+    async *chat(request) {
+      askedAt += await waitForPlace(); // the wait is not Aria's, so it does not count as her response time
+      yield* streamChat(request);
+    },
     openStt: async (events) => { ear = events; return { provider: "script", send() {}, close() {} }; },
     voice: {
       prepare() {}, close() {},

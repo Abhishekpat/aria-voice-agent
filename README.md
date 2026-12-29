@@ -38,7 +38,7 @@ The other keys in `.env.example` are optional. Deepgram and Gemini add a second 
 | Command | What it checks |
 |---|---|
 | `npm test` | Rules, call flow, scoring and storage, with no API keys needed |
-| `npm run eval` | 36 scripted customers against the real language model |
+| `npm run eval` | 36 scripted customers against the real language model. It takes a few minutes, to stay under the model's limit of 60 requests a minute |
 | `npm run eval:voice` | Four full calls with real audio, against a running server. `TARGET=https://...` tests a hosted one |
 
 ### Put it online
@@ -69,13 +69,14 @@ flowchart LR
 - **The model asks and the code decides.** `cancel_order` works only if the caller is verified for that order, the order is still Processing, and the customer's very next words were a clear yes. No prompt can get around that. See [server/domain/tools.ts](server/domain/tools.ts).
 - **The instructions are rebuilt for every reply,** so a change of tone, language, length or speed applies from the next one. See [server/voice/prompt.ts](server/voice/prompt.ts).
 - **Short pauses are not the end of a turn.** If you stop after "last four digits are double one", she waits for the rest. See [server/voice/turn.ts](server/voice/turn.ts).
+- **A dropped connection does not end the call.** Both sides send a small signal twice a second. If it stops, the page connects again, Aria says sorry and goes on from the saved call, even if another server answers. See `reconnect` in [web/src/call/session.ts](web/src/call/session.ts) and `resume` in [server/calls.ts](server/calls.ts).
 - **API keys stay on the server.** The browser talks only to our server.
 
 ## Option C: call quality score
 
 This is for the support manager. Checking calls by hand means listening to a few and hoping they are typical. Here every call is marked out of 100 as soon as it ends, and the worst calls are listed first. Each lost mark points to the exact words and says what Aria should have said, so the manager knows whether to fix the agent or the policy.
 
-Five checks are done by code, such as "verified the caller before sharing order details". Four need judgement and are done by AI, and those count only if the words the AI quotes really are in that line of the transcript. A serious mistake, such as cancelling without a yes, caps the score at 40.
+Five checks are done by code, such as "verified the caller before sharing order details". Four need judgement and are done by AI, and those count only if the words the AI quotes really are in that line of the transcript and a second check of that one complaint agrees. A serious mistake, such as cancelling without a yes, caps the score at 40.
 
 ## Measured results
 
@@ -83,10 +84,13 @@ Measured on 29 December 2026, with a synthetic voice as the customer. Response t
 
 | | Result |
 |---|---|
-| Response time on the live app, four calls at once | 0.79 s median, 1.67 s slowest, over 10 replies |
-| Response time on a laptop, same test | 1.08 s median, 1.60 s slowest, over 10 replies |
+| Response time on the live app, four calls in Chrome | 0.93 s median over 44 replies. Two took longer than 1.5 s: 1.52 s and 2.40 s |
+| A call of almost four minutes on the live app | Finished without a break, 35 lines, scored 100 |
+| Line closed on purpose during a live call | Aria was connected again in 0.3 s and answered the waiting question |
+| Line frozen on purpose during a live call | Noticed and connected again in about 3 s |
+| Response time on a laptop, four calls at once | 1.08 s median, 1.60 s slowest, over 10 replies |
 | Finding an order and asking "shall I cancel it?" in one reply | 1.2 to 1.4 s on the live app. On the laptop 1.4 to 1.7 s, and 2.1 s once |
-| Scripted customers handled as expected | 35 of 36 in the latest run. The miss was a correct answer that ran too long |
+| Scripted customers handled as expected | 35 of 36 in the latest run. In the miss she asked again for digits the customer had already given |
 | Pauses of 500 to 900 ms while giving an order ID and digits | All 4 test calls heard the numbers correctly |
 
 ## What is missing
@@ -96,5 +100,5 @@ Measured on 29 December 2026, with a synthetic voice as the customer. Response t
 - **Most testing used synthetic voices.** Strong accents, noisy streets and loud laptop speakers need more real calls.
 - **Four calls at a time on each server.** This protects the credit behind a public link. The next caller is told the lines are busy.
 - **Online calls end after four minutes.** The free host closes every connection at five, so Aria says goodbye and saves the record before that. On a laptop the limit is eight.
-- **The host's support for live connections is still in public beta.** The same code also runs on any host that keeps a Node server running.
+- **The free host sometimes cuts a live connection.** Aria comes back after a few seconds and goes on, but the gap can be heard. The same code runs on any host that keeps a Node server running, which would avoid it.
 - **Anyone with the link can read the call history,** because the brief asked for no login. A real deployment would need one.
