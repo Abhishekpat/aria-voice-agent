@@ -32,7 +32,6 @@ async function connect(url: string | undefined, localDir: string | undefined): P
 
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS orders (id TEXT PRIMARY KEY, status TEXT NOT NULL, details JSONB NOT NULL)`,
-  `CREATE SEQUENCE IF NOT EXISTS call_number`,
   `CREATE TABLE IF NOT EXISTS calls (
      id TEXT PRIMARY KEY,
      started_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -40,6 +39,9 @@ const SCHEMA = [
      body JSONB NOT NULL DEFAULT '{}',
      strip BYTEA
    )`,
+  // A counter row, not a sequence: Postgres sequences skip 32 numbers after every hard stop.
+  `CREATE TABLE IF NOT EXISTS call_counter (only_row BOOLEAN PRIMARY KEY DEFAULT true CHECK (only_row), last INTEGER NOT NULL)`,
+  `INSERT INTO call_counter (last) SELECT COALESCE(MAX(substr(id, 6)::int), 0) FROM calls ON CONFLICT DO NOTHING`,
 ];
 
 const toOrder = (row: Row): Order => ({ ...(row.details as Order), status: row.status as Order["status"] });
@@ -116,8 +118,8 @@ export class Database implements OrderStore {
 
   async startCall(): Promise<string> {
     const { rows } = await this.sql.query(
-      `INSERT INTO calls (id) SELECT 'CALL-' || lpad(n::text, GREATEST(4, length(n::text)), '0')
-       FROM (SELECT nextval('call_number') AS n) AS next RETURNING id`,
+      `WITH next AS (UPDATE call_counter SET last = last + 1 RETURNING last::text AS n)
+       INSERT INTO calls (id) SELECT 'CALL-' || lpad(n, GREATEST(4, length(n)), '0') FROM next RETURNING id`,
     );
     return rows[0]!.id as string;
   }
