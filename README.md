@@ -6,6 +6,8 @@ Aria answers customer calls in the browser, in English, Hindi and Hinglish. She 
 
 ![A live call: the sample orders, Aria as a drop of serum, the transcript with response times, and the control panel](docs/live-call.png)
 
+Who it is for, the main choices and what would break first are in [DECISIONS.md](DECISIONS.md).
+
 Aria is drawn as a drop of serum. It moves with both voices, comes apart while she thinks, and the colour behind it shows whose turn it is.
 
 ## Try it
