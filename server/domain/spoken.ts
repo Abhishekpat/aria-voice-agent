@@ -68,7 +68,13 @@ export function spokenDigits(input: string): string {
       if (words[j] === "and") j++;
       const rest = words[j];
       const unit = rest === undefined ? undefined : UNITS[rest];
+      const tensAfter = rest === undefined ? undefined : TENS[rest];
       const pair = rest === undefined ? undefined : (TEENS[rest] ?? HINDI_TWO_DIGIT[rest]);
+      if (tensAfter !== undefined) {
+        // "eight hundred fifty two": the tens word is read by the next turn of this loop.
+        i = j - 1;
+        continue;
+      }
       out += pair ?? (unit === undefined ? "00" : `0${unit}`);
       if (pair !== undefined || unit !== undefined) i = j;
       continue;
@@ -87,6 +93,46 @@ export function spokenDigits(input: string): string {
     out += TEENS[word] ?? UNITS[word] ?? HINDI_TWO_DIGIT[word] ?? "";
   }
   return out;
+}
+
+export const isNumberWord = (word: string): boolean => {
+  const w = nfc(word).toLowerCase();
+  return /^[\d०-९]+$/.test(w) || [UNITS, TEENS, TENS, REPEAT, HINDI_TWO_DIGIT].some((table) => Object.hasOwn(table, w)) || HUNDRED.has(w);
+};
+
+/** "order 103" or "ऑर्डर नंबर 103", but not "order 850 rupees". */
+const NAMED_ORDER = /(\border|\bord|ऑर्डर|आर्डर|ओआरडी)((?:\s+(?:id|number|no|is|नंबर|आईडी|है))*[\s:,-]+)([1-9]\d{2})(?!\d|,\d)(?!\s*(?:rs|rupee|₹|रुप|टका|ka\b|का))/giu;
+
+/**
+ * Rewrites spoken numbers the way the model expects them: "ऑर्डर एक सौ छह, चौबीस अड़सठ" -> "ऑर्डर ORD-106, 2468".
+ * Only runs that make three digits or more, so "ek baar" and "kar do" stay words.
+ */
+export function clarifyNumbers(text: string): string {
+  const digits = numbersAsDigits(text);
+  return digits.replace(NAMED_ORDER, (_, word: string, between: string, id: string) =>
+    /^ord$/i.test(word) ? `ORD-${id}` : `${word}${between}ORD-${id}`);
+}
+
+function numbersAsDigits(text: string): string {
+  return text.replace(/[\p{L}\p{M}\p{N}]+(?:\s+[\p{L}\p{M}\p{N}]+)*/gu, (phrase) => {
+    const out: string[] = [];
+    let run: string[] = [];
+    const closeRun = () => {
+      const loose = run.at(-1) === "and" ? [run.pop()!] : [];
+      const digits = run.length > 1 ? spokenDigits(run.join(" ")) : "";
+      out.push(...(digits.length >= 3 ? [digits] : run), ...loose);
+      run = [];
+    };
+    for (const word of phrase.split(/\s+/)) {
+      if (isNumberWord(word) || (word === "and" && HUNDRED.has(run.at(-1) ?? ""))) run.push(word);
+      else {
+        closeRun();
+        out.push(word);
+      }
+    }
+    closeRun();
+    return out.join(" ");
+  });
 }
 
 /** Returns "ORD-103", or null when what was heard cannot be an order ID. Never guesses. */

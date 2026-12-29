@@ -1,4 +1,4 @@
-import { eligibilityFor } from "./policies.ts";
+import { eligibilityFor, POLICY } from "./policies.ts";
 import { isClearYes, normalizeLast4, normalizeOrderId } from "./spoken.ts";
 import type { Handoff, HandoffReason, Order, ToolEvent, ToolName, ToolResult } from "./types.ts";
 
@@ -35,6 +35,12 @@ export function newCallState(): CallState {
 }
 
 type Args = Record<string, unknown>;
+
+/** Said right after a lookup, when the model is deciding what to do. It follows this far better than the long prompt. */
+const NEXT_STEP: Partial<Record<Order["status"], string>> = {
+  Processing: "If the customer asked to cancel, call cancel_order NOW, before saying anything.",
+  Delivered: "If the customer said it arrived broken, damaged or defective, call transfer_to_human NOW with reason DAMAGED_PRODUCT. You cannot receive photos.",
+};
 
 async function getOrderDetails(args: Args, state: CallState, store: OrderStore): Promise<ToolResult> {
   const orderId = normalizeOrderId(args.order_id);
@@ -78,12 +84,14 @@ async function getOrderDetails(args: Args, state: CallState, store: OrderStore):
   state.activeOrderId = orderId;
   return {
     ok: true, code: "VERIFIED",
-    say: "Verified. Answer only what was asked. Use the eligibility values as they are; do not recalculate them.",
+    say: `Verified. ${NEXT_STEP[order.status] ?? ""} Otherwise answer only what was asked. Use the eligibility values as they are.`,
     data: {
       order_id: order.id, customer: order.customer, item: order.item,
-      value: `₹${order.valueInr}`, payment: order.payment, status: order.status,
+      value: `₹${order.valueInr}`, status: order.status,
+      payment: order.payment === "Prepaid" ? "Prepaid: already paid, nothing to pay at the door" : "COD: pay at the door by cash or UPI",
       courier: order.courier, tracking: order.tracking, note: order.note,
       eligibility: eligibilityFor(order),
+      ...(order.status === "Delivered" && { return_rule: `within ${POLICY.returnWindowDays} days of delivery, unopened and unused only` }),
     },
   };
 }
@@ -125,7 +133,7 @@ async function cancelOrder(args: Args, state: CallState, store: OrderStore): Pro
     state.pendingCancel = { orderId, askedAtTurn: state.customerTurn };
     return {
       ok: false, code: "CONFIRMATION_REQUIRED",
-      say: `Not cancelled yet. Say that you will cancel ${orderId}, the ${order.item}, and ask for a clear yes or no. After a clear yes, call cancel_order again.`,
+      say: `Not cancelled yet. Ask one short question that names the order, like "Shall I cancel ${orderId}, the ${order.item}?" When they say yes, call cancel_order again.`,
       data: { order_id: orderId, item: order.item },
     };
   }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { isClearYes, normalizeLast4, normalizeOrderId } from "../domain/spoken.ts";
+import { isClearYes, normalizeLast4, normalizeOrderId, clarifyNumbers } from "../domain/spoken.ts";
 
 test("order IDs are understood however they are said", () => {
   const same = [
@@ -34,6 +34,19 @@ test("phone digits", () => {
   assert.equal(normalizeLast4("ek saath ek saat saat"), null, "one unclear digit voids the number");
   assert.equal(normalizeOrderId("ek saath zero teen"), null, "one unclear digit voids the number");
   for (const said of ["117", "11777", "", "don't know", null]) assert.equal(normalizeLast4(said), null, String(said));
+});
+
+test("numbers become digits for the model, everyday words do not", () => {
+  const cases = {
+    "टोनर टूटा आया। ऑर्डर एक सौ छह, चौबीस अड़सठ।": "टोनर टूटा आया। ऑर्डर ORD-106, 2468।",
+    "order one zero three, double one double seven": "order ORD-103, 1177",
+    "eight hundred fifty rupees": "850 rupees", "one hundred and three": "103", "two hundred and counting": "200 and counting",
+    "मैंने एक बार use किया": "मैंने एक बार use किया", "cancel kar do ek baar": "cancel kar do ek baar",
+    "Mera order ek sau teen kahan hai": "Mera order ORD-103 kahan hai", "ORD 103": "ORD-103", "order number is 105": "order number is ORD-105",
+    "₹2,600 ka order": "₹2,600 ka order", "order 850 rupees ka hai": "order 850 rupees ka hai",
+    "ORD-103 aur 1177": "ORD-103 aur 1177", "three to five days": "three to five days",
+  };
+  for (const [said, expected] of Object.entries(cases)) assert.equal(clarifyNumbers(said), expected);
 });
 
 test("clear yes in three languages", () => {

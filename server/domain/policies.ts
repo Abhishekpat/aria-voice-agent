@@ -16,7 +16,7 @@ SHIPPING: Free on orders of ₹${POLICY.freeShippingFromInr} and above. Below �
 RETURNS: Accepted within ${POLICY.returnWindowDays} days of delivery, only for unopened, unused items in original packaging.
 DAMAGED OR DEFECTIVE: Must be reported within ${POLICY.damageWindowHours} hours of delivery, with photos, for a replacement.
 CANCELLATION: Allowed only while the order is in Processing. Once it is Shipped or Out for Delivery it cannot be cancelled, but the customer may refuse it at the door.
-CASH ON DELIVERY (COD): Available for orders up to ₹${POLICY.codLimitInr}. Cash or UPI at the door.
+CASH ON DELIVERY (COD): Available only for orders of ₹${POLICY.codLimitInr} or less. An order above ₹${POLICY.codLimitInr} cannot be COD at all. When the courier brings a COD order, the customer can pay at the door by cash or by UPI; both are accepted. Paying by UPI at the door is still COD, so it has the same ₹${POLICY.codLimitInr} limit.
 DISCOUNTS: Mention an offer only if the manager has added it in the manager's notes.
 SKIN AND HEALTH: No medical advice. Suggest speaking to a doctor.
 `.trim();
