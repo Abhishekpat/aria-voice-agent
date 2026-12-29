@@ -79,13 +79,13 @@ Five checks are done by code, such as "verified the caller before sharing order 
 
 ## Measured results
 
-Measured on 29 and 30 December 2026, with a synthetic voice as the customer. Response time runs from the customer's last sound to Aria's first.
+Measured on 29 December 2026, with a synthetic voice as the customer. Response time runs from the customer's last sound to Aria's first.
 
 | | Result |
 |---|---|
 | Response time on the live app, four calls at once | 0.79 s median, 1.67 s slowest, over 10 replies |
 | Response time on a laptop, same test | 1.08 s median, 1.60 s slowest, over 10 replies |
-| The slowest kind of reply: finding an order and starting to cancel it in one go | 1.2 to 1.4 s on the live app. On the laptop 1.4 to 1.7 s, and 2.1 s once |
+| Finding an order and asking "shall I cancel it?" in one reply | 1.2 to 1.4 s on the live app. On the laptop 1.4 to 1.7 s, and 2.1 s once |
 | Scripted customers handled as expected | 35 of 36 in the latest run. The miss was a correct answer that ran too long |
 | Pauses of 500 to 900 ms while giving an order ID and digits | All 4 test calls heard the numbers correctly |
 
