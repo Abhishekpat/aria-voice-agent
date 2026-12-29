@@ -58,3 +58,66 @@ export interface ToolResult {
   say: string;
   data?: Record<string, unknown>;
 }
+
+export type Tone = "Friendly" | "Formal" | "Empathetic";
+export type LanguageSetting = "Auto" | "English" | "Hindi" | "Hinglish";
+export type SpokenLanguage = "English" | "Hindi" | "Hinglish";
+export type ReplyLength = "Short" | "Detailed";
+
+/** Everything the manager can change in the control panel. */
+export interface VoiceSettings {
+  speed: number;
+  tone: Tone;
+  voice: string;
+  language: LanguageSetting;
+  replyLength: ReplyLength;
+  customInstructions: string;
+}
+
+export interface TranscriptLine {
+  /** Position in the call. The quality score points at lines by this number. */
+  n: number;
+  role: "customer" | "aria";
+  text: string;
+  /** Milliseconds since the call started. */
+  atMs: number;
+  /** Aria only: from the customer finishing to her audio starting. */
+  latencyMs?: number;
+  /** Aria only: the customer talked over her, and `text` is what was heard. */
+  interrupted?: boolean;
+  /** Aria only: the settings this reply was spoken with. */
+  speed?: number;
+  tone?: Tone;
+}
+
+export type Intent =
+  | "ORDER_STATUS" | "CANCEL_ORDER" | "RETURN_REQUEST" | "DAMAGED_PRODUCT"
+  | "POLICY_QUESTION" | "HUMAN_REQUEST" | "OTHER";
+export type Resolution = "RESOLVED" | "HANDED_OFF" | "UNRESOLVED";
+export type Sentiment = "POSITIVE" | "NEUTRAL" | "NEGATIVE";
+
+/** The structured record, with the field names used in the brief. */
+export interface CallRecord {
+  call_id: string;
+  customer_intent: Intent;
+  order_id: string | null;
+  customer_verified: boolean;
+  resolution_status: Resolution;
+  tools_used: ToolName[];
+  handed_off_to_human: boolean;
+  language: SpokenLanguage;
+  customer_sentiment: Sentiment;
+  voice_settings: { speed: number; tone: Tone; reply_length: ReplyLength };
+  call_summary: string;
+}
+
+export interface StoredCall {
+  id: string;
+  startedAt: string;
+  endedAt: string | null;
+  endReason: string | null;
+  transcript: TranscriptLine[];
+  events: ToolEvent[];
+  handoff: Handoff | null;
+  record: CallRecord | null;
+}

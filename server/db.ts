@@ -1,0 +1,136 @@
+import { mkdirSync } from "node:fs";
+import { SEED_ORDERS } from "./domain/seed-orders.ts";
+import type { OrderStore } from "./domain/tools.ts";
+import type { Order, StoredCall } from "./domain/types.ts";
+
+type Row = Record<string, unknown>;
+interface Sql {
+  query(text: string, params?: unknown[]): Promise<{ rows: Row[] }>;
+  close(): Promise<void>;
+}
+
+/** Hosted Postgres when DATABASE_URL is set, otherwise Postgres embedded in this process. Same SQL for both. */
+async function connect(url: string | undefined, localDir: string | undefined): Promise<Sql> {
+  if (url) {
+    const { default: pg } = await import("pg");
+    const pool = new pg.Pool({ connectionString: url, max: 5, connectionTimeoutMillis: 10_000 });
+    // Neon closes idle connections. Without this handler that would crash the server.
+    pool.on("error", (error) => console.warn("[db] idle connection dropped:", error.message));
+    return {
+      query: async (text, params) => ({ rows: (await pool.query(text, params)).rows as Row[] }),
+      close: () => pool.end(),
+    };
+  }
+  const { PGlite } = await import("@electric-sql/pglite");
+  if (localDir) mkdirSync(localDir, { recursive: true });
+  const lite = await PGlite.create(localDir);
+  return {
+    query: async (text, params) => ({ rows: (await lite.query(text, params)).rows as Row[] }),
+    close: () => lite.close(),
+  };
+}
+
+const SCHEMA = [
+  `CREATE TABLE IF NOT EXISTS orders (id TEXT PRIMARY KEY, status TEXT NOT NULL, details JSONB NOT NULL)`,
+  `CREATE SEQUENCE IF NOT EXISTS call_number`,
+  `CREATE TABLE IF NOT EXISTS calls (
+     id TEXT PRIMARY KEY,
+     started_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+     ended_at TIMESTAMPTZ,
+     body JSONB NOT NULL DEFAULT '{}'
+   )`,
+];
+
+const toOrder = (row: Row): Order => ({ ...(row.details as Order), status: row.status as Order["status"] });
+
+const toCall = (row: Row): StoredCall => ({
+  endReason: null, transcript: [], events: [], handoff: null, record: null,
+  ...(row.body as Partial<StoredCall>),
+  id: row.id as string,
+  startedAt: new Date(row.started_at as string).toISOString(),
+  endedAt: row.ended_at ? new Date(row.ended_at as string).toISOString() : null,
+});
+
+export type CallBody = Omit<StoredCall, "id" | "startedAt" | "endedAt">;
+
+export class Database implements OrderStore {
+  private readonly sql: Sql;
+  private constructor(sql: Sql) {
+    this.sql = sql;
+  }
+
+  static async open(options: { url?: string; localDir?: string } = {}): Promise<Database> {
+    const db = new Database(await connect(options.url, options.localDir));
+    for (const statement of SCHEMA) await db.sql.query(statement);
+    await db.addMissingOrders();
+    return db;
+  }
+
+  private async addMissingOrders() {
+    for (const { status, ...details } of SEED_ORDERS) {
+      await this.sql.query(
+        `INSERT INTO orders (id, status, details) VALUES ($1, $2, $3) ON CONFLICT (id) DO NOTHING`,
+        [details.id, status, JSON.stringify(details)],
+      );
+    }
+  }
+
+  async get(id: string): Promise<Order | null> {
+    const { rows } = await this.sql.query(`SELECT status, details FROM orders WHERE id = $1`, [id]);
+    return rows[0] ? toOrder(rows[0]) : null;
+  }
+
+  async listOrders(): Promise<Order[]> {
+    return (await this.sql.query(`SELECT status, details FROM orders ORDER BY id`)).rows.map(toOrder);
+  }
+
+  /** The rule is part of the write itself, so two calls at the same moment cannot both succeed. */
+  async cancelIfProcessing(id: string): Promise<boolean> {
+    const { rows } = await this.sql.query(
+      `UPDATE orders SET status = 'Cancelled' WHERE id = $1 AND status = 'Processing' RETURNING id`, [id],
+    );
+    return rows.length === 1;
+  }
+
+  /** Restores the original orders. Call history is kept. */
+  async resetOrders(): Promise<void> {
+    for (const { status, ...details } of SEED_ORDERS) {
+      await this.sql.query(
+        `INSERT INTO orders (id, status, details) VALUES ($1, $2, $3)
+         ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, details = EXCLUDED.details`,
+        [details.id, status, JSON.stringify(details)],
+      );
+    }
+  }
+
+  async startCall(): Promise<string> {
+    const { rows } = await this.sql.query(
+      `INSERT INTO calls (id) SELECT 'CALL-' || lpad(n::text, GREATEST(4, length(n::text)), '0')
+       FROM (SELECT nextval('call_number') AS n) AS next RETURNING id`,
+    );
+    return rows[0]!.id as string;
+  }
+
+  async saveCall(id: string, body: CallBody, ended: boolean): Promise<void> {
+    await this.sql.query(
+      `UPDATE calls SET body = $2, ended_at = CASE WHEN $3 THEN COALESCE(ended_at, now()) ELSE ended_at END WHERE id = $1`,
+      [id, JSON.stringify(body), ended],
+    );
+  }
+
+  async getCall(id: string): Promise<StoredCall | null> {
+    const { rows } = await this.sql.query(`SELECT * FROM calls WHERE id = $1`, [id]);
+    return rows[0] ? toCall(rows[0]) : null;
+  }
+
+  async listCalls(limit = 100): Promise<StoredCall[]> {
+    const { rows } = await this.sql.query(
+      `SELECT * FROM calls WHERE ended_at IS NOT NULL ORDER BY started_at DESC, id DESC LIMIT $1`, [limit],
+    );
+    return rows.map(toCall);
+  }
+
+  close(): Promise<void> {
+    return this.sql.close();
+  }
+}
