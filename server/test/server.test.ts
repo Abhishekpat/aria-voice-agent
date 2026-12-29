@@ -60,7 +60,7 @@ test("bad addresses get an error and nothing outside the web folder is served", 
 
 test("a whole call over the real socket is saved with its record and score", async () => {
   let ear!: SttEvents;
-  const replies = ["Shipping is free from ₹499.", "Goodbye! [END]"];
+  const replies = ["Shipping is free from ₹499.", "Take care, bye!"];
   const own = new CallServer(db, {
     missingKeys: () => [],
     openStt: async (events) => { ear = events; return { provider: "Script", send() {}, close() {} }; },

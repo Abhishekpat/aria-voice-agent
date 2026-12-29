@@ -78,7 +78,7 @@ async function* streamFrom(provider: Provider, request: ChatRequest): AsyncGener
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${provider.key}` },
       body: JSON.stringify({
         model: provider.model, messages: request.messages, stream: true,
-        temperature: request.temperature ?? 0.4, ...provider.extra,
+        temperature: request.temperature ?? 0.2, ...provider.extra,
         ...(request.tools && { tools: request.tools, tool_choice: "auto" }),
       }),
       signal: AbortSignal.any([slow.signal, ...(request.signal ? [request.signal] : [])]),

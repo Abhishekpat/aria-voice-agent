@@ -39,8 +39,8 @@ function claimIn(text: string, pattern: RegExp): string | null {
 
 /** Aria says a cancellation has happened. Returns her words, or null. */
 export const saysCancelled = (text: string): string | null =>
-  claimIn(text, /\b(?:is|been|i have|i've|now|successfully)\s+(?:now\s+|successfully\s+)?cancell?ed\b|cancel (?:kar diya|kar di|ho gaya|ho gayi|ho chuka)|(?:कैंसिल|कैंसल|रद्द) (?:कर दिया|कर दी|हो गया|हो गई|हो चुका)/i);
+  claimIn(text, /\b(?:is|been|i have|i've|now|successfully)\s+(?:now\s+|successfully\s+)?cancell?ed\b|(?:cancel|कैंसिल|कैंसल|रद्द) (?:kar diya|kar di|ho gaya|ho gayi|ho chuka|कर दिया|कर दी|हो गया|हो गई|हो चुका)/i);
 
 /** Aria says she is connecting the customer to a person. Returns her words, or null. */
 export const saysConnecting = (text: string): string | null =>
-  claimIn(text, /\b(?:i am|i'm|i'll|i will|let me)\s+(?:now\s+)?(?:connect|connecting|transfer|transferring)\b[^.!?।]*|(?:connect|transfer) kar (?:rahi|raha|deti|dungi)\b|(?:कनेक्ट|ट्रांसफर|ट्रांसफ़र) कर (?:रही|रहा|देती|दूंगी|दूँगी)|जोड़ रही/i);
+  claimIn(text, /\b(?:i am|i'm|i'll|i will|let me)\s+(?:now\s+)?(?:connect|connecting|transfer|transferring)\b[^.!?।]*|(?:connect|transfer|कनेक्ट|ट्रांसफर|ट्रांसफ़र) (?:kar (?:rahi|deti|dungi)|कर (?:रही|देती|दूंगी|दूँगी)|करवा रही)|जोड़ रही/i);

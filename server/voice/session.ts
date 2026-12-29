@@ -5,14 +5,15 @@
 // A reply only becomes part of the transcript once the customer can hear it.
 import { cleanSettings, config } from "../config.ts";
 import type { CallBody } from "../db.ts";
+import { clarifyNumbers } from "../domain/spoken.ts";
 import { newCallState, runTool, type CallState, type OrderStore } from "../domain/tools.ts";
 import type { Order, SpokenLanguage, TranscriptLine, VoiceSettings } from "../domain/types.ts";
 import type { CallStatus, ClientMessage, EndReason, ErrorCode, ServerMessage } from "../protocol.ts";
 import { detectLanguage } from "./language.ts";
 import type { ChatEvent, ChatMessage, streamChat, ToolCall } from "./llm.ts";
-import { buildPrompt, FIXED_LINES, TOOL_SPECS } from "./prompt.ts";
+import { buildPrompt, FIXED_LINES, replyReminder, TOOL_SPECS } from "./prompt.ts";
 import type { openStt, SttStream } from "./stt.ts";
-import { cleanForSpeech, END_MARK, heardPart, isEcho, isListeningSound, pronounce, SentenceSplitter, wordsOf } from "./text.ts";
+import { cleanForSpeech, heardPart, isClosing, isEcho, isFiller, isListeningSound, pronounce, saysGoodbye, SentenceSplitter, wantsToSpeak } from "./text.ts";
 import { TTS_SAMPLE_RATE, type ReplyEvents, type SpokenReply, type VoiceStyle } from "./tts.ts";
 
 export interface CallStore extends OrderStore {
@@ -34,6 +35,8 @@ export interface CallDeps {
 
 const SILENCE_MS = 8000;
 const MAX_TOOL_ROUNDS = 4;
+/** How long to stay quiet while waiting to learn whether a sound was speech. */
+const DUCK_MS = 1800;
 /** Speech recognition always closes a turn within this time of the last sound. */
 const LONGEST_TURN_END_MS = 4000;
 /** A held "haan" counts as an answer when Aria's reply ended with a question. */
@@ -81,6 +84,7 @@ export class CallSession {
   private silenceTimer: NodeJS.Timeout | undefined;
   private limitTimer: NodeJS.Timeout | undefined;
   private playbackTimer: NodeJS.Timeout | undefined;
+  private duckTimer: NodeJS.Timeout | undefined;
   /** When the last loud microphone audio arrived. The response-time clock starts here. */
   private lastVoiceAt = Date.now();
   private noiseFloor = 200;
@@ -145,6 +149,7 @@ export class CallSession {
   private async connectStt(skip?: string): Promise<void> {
     try {
       const stt = await this.deps.openStt({
+        onSpeechStart: () => this.onSpeechStart(),
         onPartial: (text) => this.onPartial(text),
         onFinal: (text) => this.onFinal(text),
         onLost: (error) => void this.onSttLost(error),
@@ -177,13 +182,21 @@ export class CallSession {
     this.noiseFloor += (loudness - this.noiseFloor) * (loudness < this.noiseFloor ? 0.2 : 0.002);
   }
 
+  /** Words take about a second to arrive. Until then Aria only lowers her voice, and raises it again if it was noise. */
+  private onSpeechStart(): void {
+    if (!this.reply?.audibleAt || this.reply.endAfter) return;
+    clearTimeout(this.duckTimer);
+    this.deps.send({ type: "duck", on: true });
+    this.duckTimer = setTimeout(() => this.deps.send({ type: "duck", on: false }), DUCK_MS);
+  }
+
   private onPartial(text: string): void {
     if (this.ended) return;
     this.restartSilenceTimer();
     if (this.reply?.audibleAt && isEcho(text, this.reply.text)) return;
     this.deps.send({ type: "partial", text });
-    // Two real words stop Aria. A cough or a door makes no words, and "hmm" means go on.
-    if (this.reply?.audibleAt && !this.reply.endAfter && wordsOf(text).length >= 2 && !isListeningSound(text)) this.interrupt();
+    // Words stop Aria. A cough or a door makes no words, and "hmm" means go on.
+    if (this.reply?.audibleAt && !this.reply.endAfter && wantsToSpeak(text)) this.interrupt();
   }
 
   private onFinal(text: string): void {
@@ -229,7 +242,7 @@ export class CallSession {
       this.addLine({ role: "customer", text });
     }
     this.state.lastCustomerText = this.transcript.at(-1)!.text;
-    this.memory.push({ role: "user", content: text });
+    this.memory.push({ role: "user", content: clarifyNumbers(text) });
     void this.think(this.startReply());
   }
 
@@ -353,6 +366,7 @@ export class CallSession {
 
   private stopReply(): void {
     clearTimeout(this.playbackTimer);
+    clearTimeout(this.duckTimer);
     const reply = this.reply;
     if (!reply) return;
     this.reply = null;
@@ -397,9 +411,16 @@ export class CallSession {
     const splitter = new SentenceSplitter();
     const entry: Extract<ChatMessage, { role: "assistant" }> = { role: "assistant", content: null };
     let calls: ToolCall[] = [];
-    let text = "";
+    const spoken: string[] = [];
+    const closing = isClosing(this.state.lastCustomerText);
+    const speak = (piece: string) => {
+      // She may say bye only after the customer has wrapped up. Otherwise it would sound like hanging up on them.
+      if ((reply.text && isFiller(piece)) || (!closing && !this.state.handoff && /^(good ?)?bye[!.]*$/i.test(piece.trim()))) return;
+      this.say(reply, piece);
+      spoken.push(cleanForSpeech(piece));
+    };
     const stream: AsyncGenerator<ChatEvent> = this.deps.chat({
-      messages: [prompt, ...this.memory], tools: TOOL_SPECS, signal: reply.abort.signal,
+      messages: [prompt, ...this.withReminder(reply)], tools: TOOL_SPECS, signal: reply.abort.signal,
       onBackup: (failed, using, error) => {
         console.warn(`[call ${this.id}] ${failed} failed, using ${using}:`, error.message);
         this.deps.send({ type: "notice", message: `${failed} is not answering, so ${using} is replying instead.` });
@@ -410,14 +431,13 @@ export class CallSession {
       if (event.type === "tool_calls") {
         calls = event.calls;
       } else {
-        text += event.text;
-        for (const piece of splitter.push(event.text)) this.say(reply, piece);
+        for (const piece of splitter.push(event.text)) speak(piece);
       }
     }
-    for (const piece of splitter.flush()) this.say(reply, piece);
-    if (text.includes(END_MARK) && calls.length === 0) reply.endAfter ??= "ARIA";
+    for (const piece of splitter.flush()) speak(piece);
+    if (calls.length === 0 && closing && saysGoodbye(reply.text)) reply.endAfter ??= "ARIA";
 
-    entry.content = cleanForSpeech(text) || null;
+    entry.content = spoken.join(" ") || null;
     if (calls.length > 0) {
       entry.tool_calls = calls;
     } else if (entry.content) {
@@ -425,6 +445,15 @@ export class CallSession {
       reply.memory = entry;
     }
     return { entry, calls };
+  }
+
+  /** Attached to the customer's latest words: this model ignores a separate instruction at the end. */
+  private withReminder(reply: Reply): ChatMessage[] {
+    const messages = [...this.memory];
+    const at = messages.findLastIndex((m) => m.role === "user");
+    const latest = messages[at];
+    if (latest) messages[at] = { role: "user", content: `${latest.content}\n\n${replyReminder(reply.language, reply.settings)}` };
+    return messages;
   }
 
   private async useTool(call: ToolCall): Promise<ChatMessage> {
@@ -466,7 +495,7 @@ export class CallSession {
   async end(reason: EndReason): Promise<void> {
     if (this.ended) return;
     this.ended = true;
-    for (const timer of [this.silenceTimer, this.limitTimer, this.playbackTimer]) clearTimeout(timer);
+    for (const timer of [this.silenceTimer, this.limitTimer, this.playbackTimer, this.duckTimer]) clearTimeout(timer);
     this.stopReply();
     this.stt?.close();
     this.deps.voice.close();

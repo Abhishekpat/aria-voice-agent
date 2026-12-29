@@ -49,6 +49,8 @@ export type ServerMessage =
   | { type: "reply_end"; replyId: number }
   /** Stop playing this reply now and answer with `playback_ended`. */
   | { type: "interrupt"; replyId: number }
+  /** Someone may be talking over Aria: lower her voice now, before it is clear whether it is speech or noise. */
+  | { type: "duck"; on: boolean }
   | { type: "settings_applied"; settings: VoiceSettings; atMs: number }
   /** Something went wrong but the call continues, e.g. the backup model took over. */
   | { type: "notice"; message: string }

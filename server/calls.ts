@@ -30,6 +30,8 @@ const LIVE_SERVICES = { chat: streamChat, openStt, createVoice: (): CallDeps["vo
 
 export class CallServer {
   private readonly live = new Set<CallSession>();
+  /** Records and scores being written right now. A restart waits for them. */
+  private readonly reviews = new Set<Promise<void>>();
   private readonly strips = new Map<string, Buffer>();
   private readonly db: Database;
   private readonly services: typeof LIVE_SERVICES;
@@ -69,7 +71,8 @@ export class CallServer {
           this.live.delete(session!);
           finishedId = id;
           setTimeout(() => socket.close(), STRIP_WAIT_MS);
-          void this.review(id, session!);
+          const review = this.review(id, session!).finally(() => this.reviews.delete(review));
+          this.reviews.add(review);
         },
       });
       this.live.add(session);
@@ -145,5 +148,6 @@ export class CallServer {
 
   async stop(): Promise<void> {
     await Promise.all([...this.live].map((session) => session.end("DISCONNECTED")));
+    await Promise.all(this.reviews);
   }
 }

@@ -3,6 +3,8 @@ import WebSocket from "ws";
 import { config } from "../config.ts";
 
 export interface SttEvents {
+  /** A voice was sensed. Comes well before the first words, and sometimes turns out to be noise. */
+  onSpeechStart(): void;
   /** Words so far in the current sentence. Also how Aria notices she is being talked over. */
   onPartial(text: string): void;
   /** The customer finished a turn. */
@@ -64,6 +66,7 @@ function openDeepgram(events: SttEvents): Promise<SttStream> {
       if (message.type === "Error") return fail(new Error(`Deepgram: ${message.description ?? message.code}`));
       const text = typeof message.transcript === "string" ? message.transcript.trim() : "";
       if (message.type !== "TurnInfo" || !text) return;
+      if (message.event === "StartOfTurn") events.onSpeechStart();
       if (message.event === "EndOfTurn") events.onFinal(text);
       else events.onPartial(text);
     });
@@ -78,6 +81,7 @@ function openSarvam(events: SttEvents): Promise<SttStream> {
   return openSocket("Sarvam", `wss://api.sarvam.ai/speech-to-text-realtime/ws?${query}`, { "Api-Subscription-Key": config.sarvamKey },
     JSON.stringify({ event: "end" }), events, (message, fail) => {
       if (message.event === "error" && message.is_fatal) return fail(new Error(`Sarvam: ${message.message}`));
+      if (message.event === "vad.speech_start") events.onSpeechStart();
       const text = typeof message.text === "string" ? message.text.trim() : "";
       if (!text) return;
       if (message.event === "transcript.partial") events.onPartial(text);

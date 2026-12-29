@@ -101,6 +101,9 @@ export class CallSession {
       case "reply_end":
         this.speaker?.complete(message.replyId);
         break;
+      case "duck":
+        this.speaker?.duck(message.on);
+        break;
       case "interrupt":
         this.speaker?.interrupt(message.replyId);
         break;

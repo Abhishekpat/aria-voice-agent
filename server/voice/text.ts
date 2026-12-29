@@ -1,7 +1,18 @@
 // Small text helpers between the language model and the voice.
 
-/** The model writes this when the conversation is over. It is never spoken. */
-export const END_MARK = "[END]";
+/** The customer is wrapping up. Together with Aria's own goodbye, this ends the call. */
+export const isClosing = (text: string): boolean =>
+  /\b(good ?bye|bye|that'?s (all|it)|that is all|nothing else|thanks|thank you|shukriya|dhanyavaad|bas (itna|itni|yahi|ho gaya))\b|धन्यवाद|शुक्रिया|थैंक|बाय|अलविदा|बस (इतना|यही|हो गया)/i.test(text);
+
+/** Closing questions the model adds to nearly every reply. They cost time and sound like a script. */
+export const isFiller = (sentence: string): boolean =>
+  /^(so,? )?(is there )?(anything|something) else\b.*\?$|^(और|aur) (कुछ|कोई)( और)? .*\?$|^क्या (आपको |मैं )?(कुछ और|और कुछ|और कोई) .*\?$/i.test(sentence.trim());
+
+/** Aria's last words end the call. Judged from what she says, because a hidden marker was often forgotten. */
+export function saysGoodbye(text: string): boolean {
+  if (/[?？]\s*$/.test(text)) return false;
+  return /\b(good ?bye|bye)\b|बाय|अलविदा|नमस्ते[!।.\s]*$|नमस्कार[!।.\s]*$/i.test(text);
+}
 
 /** Cuts streamed text into pieces the voice can start on early, without breaking a sentence badly. */
 export class SentenceSplitter {
@@ -42,9 +53,9 @@ export class SentenceSplitter {
   }
 }
 
-/** Removes what should never be spoken: markdown, emoji and the end mark. */
+/** Removes what should never be spoken: markdown and emoji. */
 export function cleanForSpeech(text: string): string {
-  return text.replaceAll(END_MARK, "").replace(/[*_#`~]/g, "").replace(/\p{Extended_Pictographic}/gu, "").replace(/\s+/g, " ").trim();
+  return text.replace(/[*_#`~]/g, "").replace(/\p{Extended_Pictographic}/gu, "").replace(/\s+/g, " ").trim();
 }
 
 /** Spells out codes: "ORD-103" -> "O R D 1 0 3". The transcript keeps the original. */
@@ -64,6 +75,16 @@ export function heardPart(text: string, playedMs: number, totalMs: number): stri
 // "Hmm", "okay" and "haan" while Aria talks mean "go on", not "stop".
 const LISTENING_SOUNDS = new Set(`hm hmm mm mmm mhm uh um ah oh ok okay yeah yes right sure haan han ha ji accha achha acha theek thik hai
   हम्म हाँ हां हा जी अच्छा ओके ठीक है`.split(/\s+/).map((w) => w.normalize("NFC")));
+
+/** One of these is enough to stop Aria. Any other single word may still be a mishearing. */
+const STOP_WORDS = /^(wait|stop|excuse|listen|no|hello|ruk|ruko|ruke|rukiye|suno|suniye|nahi|nahin|रुक|रुको|रुके|रुकिए|रुकिये|सुनो|सुनिए|सुनिये|नहीं|हेलो|हैलो|वेट|स्टॉप)$/;
+
+/** Is this the customer taking over, or only a sound of agreement? */
+export function wantsToSpeak(partial: string): boolean {
+  const words = wordsOf(partial);
+  if (isListeningSound(partial)) return false;
+  return words.length >= 2 || STOP_WORDS.test(words[0] ?? "");
+}
 
 export const wordsOf = (text: string): string[] =>
   text.normalize("NFC").toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).filter(Boolean);

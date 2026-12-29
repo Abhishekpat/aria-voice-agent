@@ -64,6 +64,7 @@ async function startCall(answers: Answer[], options: { settings?: Partial<VoiceS
     lines: () => session.snapshot().transcript.map((l) => `${l.role}: ${l.text}`),
     hear(text: string) { ear.onFinal(text); return sleep(5); },
     partial(text: string) { ear.onPartial(text); return sleep(5); },
+    voiceSensed() { ear.onSpeechStart(); return sleep(5); },
     loseEar() { ear.onLost(new Error("dropped")); return sleep(5); },
     starts() { session.onMessage({ type: "playback_started", replyId: currentReply() }); return sleep(1); },
     finishes() { session.onMessage({ type: "playback_ended", replyId: currentReply(), playedMs: 1 }); return sleep(5); },
@@ -109,11 +110,27 @@ test("talking over Aria stops her and keeps only what was heard", async () => {
   await finish(call);
 });
 
+test("a sensed voice lowers Aria at once, and one stop word cuts her off", async () => {
+  for (const word of ["wait", "रुकिए", "Excuse"]) {
+    const call = await startCall([says("Returns are accepted within 7 days of delivery.")]);
+    await call.voiceSensed();
+    assert.ok(!call.sent.some((m) => m.type === "duck"), "nothing to lower while she is silent");
+    await call.hear("returns?");
+    await call.starts();
+    await call.voiceSensed();
+    assert.ok(call.sent.some((m) => m.type === "duck" && m.on));
+    assert.ok(!call.sent.some((m) => m.type === "interrupt"), "a sound alone does not stop her");
+    await call.partial(word);
+    assert.ok(call.sent.some((m) => m.type === "interrupt"), word);
+    await finish(call);
+  }
+});
+
 test("noise, 'hmm' and her own echo do not stop Aria", async () => {
   const call = await startCall([says("Returns are accepted within 7 days of delivery.")]);
   await call.hear("returns?");
   await call.starts();
-  for (const sound of ["hmm", "haan ji", "okay", "uh", "accepted within 7 days"]) await call.partial(sound);
+  for (const sound of ["hmm", "haan ji", "okay", "uh", "the", "accepted within 7 days"]) await call.partial(sound);
   await call.hear("hmm");
   assert.equal(call.sent.filter((m) => m.type === "interrupt").length, 0);
   assert.equal(call.requests.length, 1);
@@ -200,13 +217,12 @@ test("silence: one check-in, then a polite goodbye", async () => {
 });
 
 test("a handoff shows the card and ends the call after her goodbye", async () => {
-  const call = await startCall([calls("transfer_to_human", { reason: "CUSTOMER_REQUEST", summary: "Wants a person" }), says("I'm connecting you to a person now. [END]")]);
+  const call = await startCall([calls("transfer_to_human", { reason: "CUSTOMER_REQUEST", summary: "Wants a person" }), says("I'm connecting you to a person now.")]);
   await call.hear("I want to talk to a human");
   assert.ok(call.sent.some((m) => m.type === "handoff"));
   assert.ok(!call.sent.some((m) => m.type === "call_ended"), "she finishes her sentence first");
   await call.plays();
   assert.ok(call.sent.some((m) => m.type === "call_ended" && m.reason === "HANDOFF"));
-  assert.doesNotMatch(call.spoken.join(" "), /END/);
 });
 
 test("failures are said out loud and shown, never a hang", async () => {
@@ -224,6 +240,17 @@ test("failures are said out loud and shown, never a hang", async () => {
   } finally {
     console.error = original;
   }
+});
+
+test("Aria hangs up only after the customer has wrapped up", async () => {
+  const call = await startCall([says("Your order is on its way. Anything else I can help with? Bye!"), says("You're welcome, bye!")]);
+  await call.hear("where is my parcel");
+  await call.plays();
+  assert.equal(call.lines().at(-1), "aria: Your order is on its way.");
+  assert.ok(!call.sent.some((m) => m.type === "call_ended"));
+  await call.hear("that's all, thank you");
+  await call.plays();
+  assert.ok(call.sent.some((m) => m.type === "call_ended" && m.reason === "ARIA"));
 });
 
 test("the saved call is the finished one", async () => {

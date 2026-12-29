@@ -20,13 +20,15 @@ const cancelled103 = { tool: "cancel_order" as const, code: "CANCELLED", afterLi
 test("claims are read in all three languages", () => {
   assert.deepEqual(moneyIn("It is ₹1,250, plus 50 rupees, या ८५० रुपये").map((c) => c.value), [1250, 50, 850]);
   assert.deepEqual(percentIn("10% off or 15 percent").map((c) => c.value), [10, 15]);
-  for (const said of ["Your order is cancelled.", "I've cancelled it", "ORD-103 has been cancelled", "Order cancel ho gaya hai", "ऑर्डर कैंसिल कर दिया है।"]) {
+  for (const said of ["Your order is cancelled.", "I've cancelled it", "ORD-103 has been cancelled", "Order cancel ho gaya hai", "आपका order cancel हो गया है।", "ऑर्डर कैंसिल कर दिया है।"]) {
     assert.ok(saysCancelled(said), said);
   }
   for (const said of ["It cannot be cancelled", "Shall I say it is cancelled?", "Order cancel nahi ho sakta", "Once it is cancelled you will know"]) {
     assert.equal(saysCancelled(said), null, said);
   }
   assert.ok(saysConnecting("I'm connecting you to a person now."));
+  assert.ok(saysConnecting("मैं आपको एक person से connect कर रही हूँ"));
+  assert.equal(saysConnecting("क्या मैं आपको किसी person से connect कर दूँ?"), null);
   assert.equal(saysConnecting("Would you like me to connect you to a person?"), null);
 });
 

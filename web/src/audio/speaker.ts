@@ -3,6 +3,7 @@
 import { createSpeechAnalyser } from "./microphone.ts";
 
 const FADE_SECONDS = 0.015; // cutting a wave dead makes a click
+const DUCKED_VOLUME = 0.15;
 const LEAD_SECONDS = 0.04; // head start for the first piece, so the second arrives in time
 
 interface Reply {
@@ -23,6 +24,8 @@ export class Speaker {
   readonly analyser: AnalyserNode;
   private readonly context: AudioContext;
   private readonly gain: GainNode;
+  /** Separate from `gain`, so lowering her voice and cutting it off cannot disturb each other. */
+  private readonly volume: GainNode;
   private readonly handlers: Handlers;
   private readonly replies = new Map<number, Reply>();
   /** Finished or interrupted. Audio for these that is still on its way is thrown out. */
@@ -37,7 +40,9 @@ export class Speaker {
     this.context = new AudioContext({ sampleRate, latencyHint: "interactive" });
     this.gain = this.context.createGain();
     this.analyser = createSpeechAnalyser(this.context);
-    this.gain.connect(this.analyser);
+    this.volume = this.context.createGain();
+    this.gain.connect(this.volume);
+    this.volume.connect(this.analyser);
     this.analyser.connect(this.context.destination);
     void this.context.resume();
   }
@@ -82,8 +87,14 @@ export class Speaker {
     this.finishIfPlayed(replyId);
   }
 
+  /** Quick to go quiet, gentler coming back. */
+  duck(on: boolean): void {
+    this.volume.gain.setTargetAtTime(on ? DUCKED_VOLUME : 1, this.context.currentTime, on ? 0.03 : 0.12);
+  }
+
   /** Aria gives one reply at a time, so a new one replaces anything still playing. */
   startReply(replyId: number): void {
+    this.duck(false);
     for (const earlier of [...this.replies.keys()]) if (earlier !== replyId) this.interrupt(earlier);
   }
 
