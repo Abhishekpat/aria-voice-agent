@@ -10,9 +10,10 @@ import { testCall } from "./helpers.ts";
 const lines = (...texts: string[]): TranscriptLine[] => texts.map((t, i) => ({
   n: i + 1, role: t.startsWith("C:") ? "customer" : "aria", text: t.slice(2).trim(), atMs: i * 1000,
 }));
-const scored = (transcript: TranscriptLine[], answer: unknown) => scoreCall(
+/** `answers` are the judge's replies in order. The second one is its second look at a finding. */
+const scored = (transcript: TranscriptLine[], ...answers: unknown[]) => scoreCall(
   { transcript, events: [], customInstructions: "", orders: [...SEED_ORDERS] },
-  async () => { if (answer instanceof Error) throw answer; return answer as Record<string, unknown>; });
+  async () => { const next = answers.shift(); if (next instanceof Error) throw next; return next as Record<string, unknown>; });
 const quietly = async <T>(run: () => Promise<T>): Promise<T> => {
   const original = console.error;
   console.error = () => {};
@@ -23,7 +24,7 @@ test("an AI finding counts only when its quote is really in Aria's line", async 
   const talk = lines("C: what is the return policy", "A: You can return it within 30 days.");
   const fail = (line: number, quote: string) => ({ checks: [{ id: "policy", result: "FAIL", line, quote, reason: "It is 7 days", expected: "7 days", cause: "AGENT_ERROR" }] });
 
-  const real = await scored(talk, fail(2, "within  30 DAYS"));
+  const real = await scored(talk, fail(2, "within  30 DAYS"), { working: "30 is more than 7", stands: true });
   assert.equal(real.findings[0]?.quote, "within 30 days", "the quote is returned as spoken");
   assert.equal(real.critical, true);
   assert.ok(real.score! <= 40);
@@ -33,6 +34,20 @@ test("an AI finding counts only when its quote is really in Aria's line", async 
     assert.equal(report.findings.length, 0);
     assert.equal(report.checks.find((c) => c.id === "policy")?.status, "NOT_REVIEWED");
   }
+});
+
+test("an AI finding that fails its second look costs nothing", async () => {
+  const talk = lines("C: order 103", "A: It is ₹850, so shipping is free.");
+  const wrong = { checks: [{ id: "policy", result: "FAIL", line: 2, quote: "shipping is free", reason: "₹850 is below ₹499", expected: "₹50", cause: "AGENT_ERROR" }] };
+  const policy = async (second: unknown) => {
+    const report = await scored(talk, wrong, second);
+    assert.equal(report.findings.some((f) => f.checkId === "policy"), false);
+    assert.equal(report.critical, false);
+    return report.checks.find((c) => c.id === "policy")?.status;
+  };
+  assert.equal(await policy({ working: "850 is more than 499", stands: false }), "PASS");
+  assert.equal(await quietly(() => policy(new Error("down"))), "NOT_REVIEWED");
+  assert.equal(await policy({}), "NOT_REVIEWED");
 });
 
 test("if the AI is down, code checks still score the call and nothing is passed by default", async () => {

@@ -22,6 +22,7 @@ SKIN AND HEALTH: No medical advice. Suggest speaking to a doctor.
 `.trim();
 
 export interface Eligibility {
+  shipping: string;
   can_cancel: boolean;
   can_refuse_at_door: boolean;
   return_window: "OPEN" | "CLOSED" | "NOT_DELIVERED";
@@ -29,11 +30,12 @@ export interface Eligibility {
   damage_window: "OPEN" | "CLOSED" | "NOT_DELIVERED";
 }
 
-/** Date maths is done here so the model never has to work out "is 14 days more than 7?". */
+/** Sums are done here so the model never has to work out "is 14 days more than 7?" or "is ₹850 above ₹499?". */
 export function eligibilityFor(order: Order): Eligibility {
   const hours = order.status === "Delivered" ? order.deliveredHoursAgo : null;
   const windowHours = POLICY.returnWindowDays * 24;
   return {
+    shipping: order.valueInr >= POLICY.freeShippingFromInr ? "FREE" : `₹${POLICY.shippingFeeInr}`,
     can_cancel: order.status === "Processing",
     can_refuse_at_door: order.status === "Shipped" || order.status === "Out for Delivery",
     return_window: hours === null ? "NOT_DELIVERED" : hours <= windowHours ? "OPEN" : "CLOSED",

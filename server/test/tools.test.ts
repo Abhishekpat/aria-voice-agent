@@ -136,6 +136,8 @@ test("eligibility is worked out in code", async () => {
   assert.equal((await read("ORD-104", "5602")).return_days_left, 4);
   assert.equal((await read("ORD-106", "2468")).damage_window, "OPEN");
   assert.equal((await read("ORD-105", "7345")).can_refuse_at_door, true);
+  assert.equal((await read("ORD-103", "1177")).shipping, "FREE", "₹850");
+  assert.equal((await read("ORD-106", "2468")).shipping, "₹50", "₹450");
 });
 
 test("a database failure becomes an apology, not a crash", async () => {
