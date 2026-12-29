@@ -1,5 +1,6 @@
 // Decides which language Aria answers in. Done in code, per turn, so switching mid-call is
 // immediate and does not depend on the model noticing.
+import { isNumberWord } from "../domain/spoken.ts";
 import type { SpokenLanguage } from "../domain/types.ts";
 
 const DEVANAGARI = /[\u0900-\u097F]/;
@@ -12,9 +13,15 @@ const ROMAN_HINDI = new Set(`hai hain hoon hu tha thi mera meri mere aap aapka a
 /** Too short to say anything about language: "ok", "1177", "hello", "ORD-103". */
 const NEUTRAL = /^(ok|okay|hello|hi|hmm|bye|ord|yes|no|thanks|please|\p{N}+)$/iu;
 
+/** Hindi words written in English letters. The voice mispronounces these, so Aria should not write them. */
+export const romanHindiIn = (text: string): string[] =>
+  text.split(/[^\p{L}\p{M}]+/u).filter((word) => ROMAN_HINDI.has(word.toLowerCase()));
+
 /** Returns null when the words do not show a language, so the caller keeps the previous one. */
 export function detectLanguage(text: string): SpokenLanguage | null {
-  const words = text.normalize("NFC").split(/[^\p{L}\p{M}\p{N}]+/u).filter((w) => w && !NEUTRAL.test(w));
+  const words = text.normalize("NFC").split(/[^\p{L}\p{M}\p{N}]+/u)
+    // Order IDs and phone digits are read out in either language, whatever the rest of the call is in.
+    .filter((w) => w && !NEUTRAL.test(w) && !(isNumberWord(w) && w.toLowerCase() !== "do"));
   if (words.length === 0) return null;
 
   const hindi = words.filter((w) => DEVANAGARI.test(w)).length;
