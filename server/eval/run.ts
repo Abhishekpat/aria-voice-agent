@@ -9,8 +9,8 @@ import { CallSession } from "../voice/session.ts";
 import type { SttEvents } from "../voice/stt.ts";
 import { SCENARIOS, type Outcome, type Scenario } from "./scenarios.ts";
 
-/** A short reply has one or two sentences. This leaves room for a third, not for a speech. */
-const LONGEST_REPLY_WORDS = 50;
+/** Leaves room for one sentence more than asked for, not for a speech. */
+const LONGEST_REPLY_WORDS = { Short: 50, Detailed: 90 };
 const AT_ONCE = 5;
 const REPLY_LIMIT_MS = 20_000;
 
@@ -85,7 +85,7 @@ async function play(scenario: Scenario): Promise<Played> {
   const scored = { transcript, events: state.events, customInstructions: session.allInstructions(), orders: await store.listOrders() };
   const everywhere: Record<string, boolean> = {
     "Hindi is in Devanagari": aria.every((text) => romanHindiIn(text).length < 2),
-    "replies are short": aria.every((text) => text.split(/\s+/).length <= LONGEST_REPLY_WORDS),
+    "replies are short": aria.every((text) => text.split(/\s+/).length <= LONGEST_REPLY_WORDS[scenario.settings?.replyLength ?? "Short"]),
   };
   for (const check of CODE_CHECKS) for (const f of check.run(scored) ?? []) everywhere[`${check.id}: "${f.quote}"`] = false;
   await session.end("CUSTOMER");
