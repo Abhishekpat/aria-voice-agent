@@ -127,6 +127,8 @@ export interface StoredCall {
   quality: QualityReport | null;
   /** 120 columns x 2 lanes (customer, Aria) of loudness, base64. Draws the small strip in history. */
   overview: string | null;
+  /** Every custom instruction used during the call. The score needs to know which offers were allowed. */
+  customInstructions: string;
 }
 
 /**

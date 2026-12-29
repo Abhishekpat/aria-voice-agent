@@ -81,12 +81,18 @@ export class CallSession {
   /** Null when the microphone was too quiet to tell, so no made-up response time is shown. */
   private speechEndedAt: number | null = null;
   private saving: Promise<void> = Promise.resolve();
+  private readonly instructions = new Set<string>();
 
   constructor(id: string, settings: VoiceSettings, deps: CallDeps) {
     this.id = id;
     this.settings = settings;
     this.deps = deps;
     this.language = settings.language === "Auto" ? "English" : settings.language;
+    this.rememberInstructions();
+  }
+
+  private rememberInstructions(): void {
+    if (this.settings.customInstructions.trim()) this.instructions.add(this.settings.customInstructions.trim());
   }
 
   async start(): Promise<void> {
@@ -123,6 +129,7 @@ export class CallSession {
   private changeSettings(next: VoiceSettings): void {
     if (next.language !== this.settings.language && next.language !== "Auto") this.language = next.language;
     this.settings = next;
+    this.rememberInstructions();
     this.deps.send({ type: "settings_applied", settings: next, atMs: this.clock() });
   }
 
@@ -452,6 +459,11 @@ export class CallSession {
     this.deps.onEnded(this.id);
   }
 
+  /** Notes can change mid-call. An offer is allowed if any version contained it. */
+  allInstructions(): string {
+    return [...this.instructions].join("\n");
+  }
+
   /** Everything needed to write the record and the score after the call. */
   snapshot() {
     return { state: this.state, transcript: this.transcript, settings: this.settings, language: this.language };
@@ -467,7 +479,7 @@ export class CallSession {
     try {
       await this.deps.store.saveCall(this.id, {
         endReason: reason, transcript: this.transcript, events: this.state.events, handoff: this.state.handoff,
-        record: null, quality: null, overview: null,
+        record: null, quality: null, overview: null, customInstructions: this.allInstructions(),
       }, ended);
     } catch (error) {
       console.error(`[call ${this.id}] could not save:`, error);

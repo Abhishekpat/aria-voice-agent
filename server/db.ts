@@ -37,14 +37,15 @@ const SCHEMA = [
      id TEXT PRIMARY KEY,
      started_at TIMESTAMPTZ NOT NULL DEFAULT now(),
      ended_at TIMESTAMPTZ,
-     body JSONB NOT NULL DEFAULT '{}'
+     body JSONB NOT NULL DEFAULT '{}',
+     strip BYTEA
    )`,
 ];
 
 const toOrder = (row: Row): Order => ({ ...(row.details as Order), status: row.status as Order["status"] });
 
 const toCall = (row: Row): StoredCall => ({
-  endReason: null, transcript: [], events: [], handoff: null, record: null, quality: null, overview: null,
+  endReason: null, transcript: [], events: [], handoff: null, record: null, quality: null, overview: null, customInstructions: "",
   ...(row.body as Partial<StoredCall>),
   id: row.id as string,
   startedAt: new Date(row.started_at as string).toISOString(),
@@ -118,14 +119,28 @@ export class Database implements OrderStore {
     );
   }
 
+  /** Adds what is written after the call without touching the rest. */
+  async updateCall(id: string, part: Partial<CallBody>): Promise<void> {
+    await this.sql.query(`UPDATE calls SET body = body || $2::jsonb WHERE id = $1`, [id, JSON.stringify(part)]);
+  }
+
+  async saveStrip(id: string, strip: Buffer): Promise<void> {
+    await this.sql.query(`UPDATE calls SET strip = $2 WHERE id = $1`, [id, strip]);
+  }
+
+  async getStrip(id: string): Promise<Buffer | null> {
+    const { rows } = await this.sql.query(`SELECT strip FROM calls WHERE id = $1`, [id]);
+    return rows[0]?.strip ? Buffer.from(rows[0].strip as Uint8Array) : null;
+  }
+
   async getCall(id: string): Promise<StoredCall | null> {
-    const { rows } = await this.sql.query(`SELECT * FROM calls WHERE id = $1`, [id]);
+    const { rows } = await this.sql.query(`SELECT id, started_at, ended_at, body FROM calls WHERE id = $1`, [id]);
     return rows[0] ? toCall(rows[0]) : null;
   }
 
   async listCalls(limit = 100): Promise<StoredCall[]> {
     const { rows } = await this.sql.query(
-      `SELECT * FROM calls WHERE ended_at IS NOT NULL ORDER BY started_at DESC, id DESC LIMIT $1`, [limit],
+      `SELECT id, started_at, ended_at, body FROM calls WHERE ended_at IS NOT NULL ORDER BY started_at DESC, id DESC LIMIT $1`, [limit],
     );
     return rows.map(toCall);
   }
