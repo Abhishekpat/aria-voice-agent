@@ -194,6 +194,9 @@ export async function runTool(name: string, args: Args, state: CallState, store:
       say: "Our order system did not respond. Apologise, do not guess the answer, and offer to connect them to a person.",
     };
   }
-  state.events.push({ tool: name as ToolName, args, ok: result.ok, code: result.code, at: Date.now(), afterLine: state.line });
+  state.events.push({
+    tool: name as ToolName, args, ok: result.ok, code: result.code,
+    at: Date.now(), afterLine: state.line, ...(result.data && { result: result.data }),
+  });
   return result;
 }

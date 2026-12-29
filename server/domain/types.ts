@@ -51,6 +51,8 @@ export interface ToolEvent {
   at: number;
   /** The last transcript line when the tool ran, so the screen and the score can place it. */
   afterLine: number;
+  /** What the tool returned. The score compares Aria's words with this. */
+  result?: Record<string, unknown>;
 }
 
 /** What a tool hands back to the model. `say` is guidance, never a script. */
