@@ -10,3 +10,6 @@ dist/
 .vercel/
 .DS_Store
 .data/
+
+# My own notes for DECISIONS.md and the interview
+private/
