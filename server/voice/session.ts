@@ -56,6 +56,12 @@ interface Reply {
   endAfter: EndReason | null;
 }
 
+/** The record names one language per call: the one the customer used most, not the one they ended in. */
+function mostCommon<T>(values: T[]): T | undefined {
+  const count = (value: T) => values.filter((v) => v === value).length;
+  return values.reduce<T | undefined>((best, value) => (best === undefined || count(value) > count(best) ? value : best), undefined);
+}
+
 export class CallSession {
   readonly id: string;
   private readonly deps: CallDeps;
@@ -82,6 +88,7 @@ export class CallSession {
   private speechEndedAt: number | null = null;
   private saving: Promise<void> = Promise.resolve();
   private readonly instructions = new Set<string>();
+  private readonly languagesHeard: SpokenLanguage[] = [];
 
   constructor(id: string, settings: VoiceSettings, deps: CallDeps) {
     this.id = id;
@@ -182,12 +189,12 @@ export class CallSession {
   private onFinal(text: string): void {
     if (this.ended || !text.trim()) return;
     const reply = this.reply;
-    if (reply?.endAfter) return;
+    if (reply?.endAfter) return this.clearPartial();
     if (reply?.audibleAt) {
-      if (isEcho(text, reply.text)) return;
+      if (isEcho(text, reply.text)) return this.clearPartial();
       if (isListeningSound(text)) {
         this.heldAnswer = text;
-        return;
+        return this.clearPartial();
       }
       this.interrupt();
     }
@@ -200,11 +207,18 @@ export class CallSession {
     this.takeTurn(text.trim(), sameTurn);
   }
 
+  /** Words Aria decided to ignore should not stay on screen. */
+  private clearPartial(): void {
+    this.deps.send({ type: "partial", text: "" });
+  }
+
   private takeTurn(text: string, sameTurn: boolean): void {
     this.checkedIn = false;
     this.heldAnswer = "";
     this.speechEndedAt = Date.now() - this.lastVoiceAt < LONGEST_TURN_END_MS ? this.lastVoiceAt : null;
-    if (this.settings.language === "Auto") this.language = detectLanguage(text) ?? this.language;
+    const heard = detectLanguage(text);
+    if (heard) this.languagesHeard.push(heard);
+    if (this.settings.language === "Auto") this.language = heard ?? this.language;
 
     const last = this.transcript.at(-1);
     if (sameTurn && last?.role === "customer") {
@@ -311,7 +325,6 @@ export class CallSession {
   private interrupt(): void {
     const reply = this.reply;
     if (!reply?.audibleAt) return;
-    this.deps.send({ type: "interrupt", replyId: reply.id });
     const heard = heardPart(reply.text, Date.now() - reply.audibleAt, this.expectedMs(reply));
     if (reply.line) {
       Object.assign(reply.line, { text: heard, interrupted: true });
@@ -340,9 +353,12 @@ export class CallSession {
 
   private stopReply(): void {
     clearTimeout(this.playbackTimer);
-    this.reply?.abort.abort();
-    this.reply?.speech.cancel();
+    const reply = this.reply;
+    if (!reply) return;
     this.reply = null;
+    reply.abort.abort();
+    reply.speech.cancel();
+    this.deps.send({ type: "interrupt", replyId: reply.id });
   }
 
   /* ---------- Thinking ---------- */
@@ -466,7 +482,7 @@ export class CallSession {
 
   /** Everything needed to write the record and the score after the call. */
   snapshot() {
-    return { state: this.state, transcript: this.transcript, settings: this.settings, language: this.language };
+    return { state: this.state, transcript: this.transcript, settings: this.settings, language: mostCommon(this.languagesHeard) ?? this.language };
   }
 
   /** Saves run one after another, so an older one can never overwrite a newer one. */

@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { SEED_ORDERS } from "./domain/seed-orders.ts";
 import type { OrderStore } from "./domain/tools.ts";
-import type { Order, StoredCall } from "./domain/types.ts";
+import type { CallRecord, Order, StoredCall } from "./domain/types.ts";
 
 type Row = Record<string, unknown>;
 interface Sql {
@@ -44,9 +44,19 @@ const SCHEMA = [
 
 const toOrder = (row: Row): Order => ({ ...(row.details as Order), status: row.status as Order["status"] });
 
+/** Postgres does not keep the order of JSON fields. This puts the record back in the order of the brief. */
+function inBriefOrder(record: CallRecord | null | undefined): CallRecord | null {
+  if (!record) return null;
+  const { call_id, customer_intent, order_id, customer_verified, resolution_status, tools_used, handed_off_to_human,
+    language, customer_sentiment, voice_settings: { speed, tone, reply_length }, call_summary } = record;
+  return { call_id, customer_intent, order_id, customer_verified, resolution_status, tools_used, handed_off_to_human,
+    language, customer_sentiment, voice_settings: { speed, tone, reply_length }, call_summary };
+}
+
 const toCall = (row: Row): StoredCall => ({
-  endReason: null, transcript: [], events: [], handoff: null, record: null, quality: null, overview: null, customInstructions: "",
+  endReason: null, transcript: [], events: [], handoff: null, quality: null, overview: null, customInstructions: "",
   ...(row.body as Partial<StoredCall>),
+  record: inBriefOrder((row.body as Partial<StoredCall>).record),
   id: row.id as string,
   startedAt: new Date(row.started_at as string).toISOString(),
   endedAt: row.ended_at ? new Date(row.ended_at as string).toISOString() : null,

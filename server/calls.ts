@@ -8,7 +8,7 @@ import type { ClientMessage, ErrorCode, ServerMessage } from "./protocol.ts";
 import { writeRecord } from "./review/record.ts";
 import { scoreCall } from "./review/score.ts";
 import { streamChat } from "./voice/llm.ts";
-import { CallSession } from "./voice/session.ts";
+import { CallSession, type CallDeps } from "./voice/session.ts";
 import { openStt } from "./voice/stt.ts";
 import { Voice } from "./voice/tts.ts";
 
@@ -25,13 +25,18 @@ function isOurPage(origin: string | undefined, host: string | undefined): boolea
   return page !== null && (page.host === host || page.hostname === "localhost");
 }
 
+/** The paid services a call uses. Tests pass in their own. */
+const LIVE_SERVICES = { chat: streamChat, openStt, createVoice: (): CallDeps["voice"] => new Voice(), missingKeys };
+
 export class CallServer {
   private readonly live = new Set<CallSession>();
   private readonly strips = new Map<string, Buffer>();
   private readonly db: Database;
+  private readonly services: typeof LIVE_SERVICES;
 
-  constructor(db: Database) {
+  constructor(db: Database, services = LIVE_SERVICES) {
     this.db = db;
+    this.services = services;
   }
 
   attach(server: Server): void {
@@ -52,13 +57,13 @@ export class CallServer {
 
     const start = async (message: Extract<ClientMessage, { type: "start" }>) => {
       starting = true;
-      if (missingKeys().length > 0) return refuse("NOT_CONFIGURED", `The server is missing ${missingKeys().join(", ")}.`);
+      const missing = this.services.missingKeys();
+      if (missing.length > 0) return refuse("NOT_CONFIGURED", `The server is missing ${missing.join(", ")}.`);
       if (this.live.size >= config.maxLiveCalls) return refuse("BUSY", "All of Aria's lines are busy. Please try again in a minute.");
       const settings = cleanSettings(message.settings);
       const id = await this.db.startCall();
-      const voice = new Voice();
       session = new CallSession(id, settings, {
-        store: this.db, chat: streamChat, openStt, voice, send,
+        store: this.db, chat: this.services.chat, openStt: this.services.openStt, voice: this.services.createVoice(), send,
         sendAudio: (frame) => { if (socket.readyState === socket.OPEN) socket.send(frame); },
         onEnded: () => {
           this.live.delete(session!);
