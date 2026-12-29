@@ -50,7 +50,7 @@ test("the backup model does not start over once words have been spoken", async (
 });
 
 test("hearing moves to the other provider, or back to the only one", async () => {
-  const events: SttEvents = { onSpeechStart() {}, onPartial() {}, onFinal() {}, onLost() {} };
+  const events: SttEvents = { onSpeechStart() {}, onSpeechEnd() {}, onPartial() {}, onFinal() {}, onLost() {} };
   const ear = (name: string, works = true): EarProvider => ({
     name, key: "k", open: async () => { if (!works) throw new Error("down"); return { send() {}, close() {} }; },
   });

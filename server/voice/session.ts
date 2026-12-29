@@ -40,6 +40,8 @@ const MAX_TOOL_ROUNDS = 4;
 const MAX_EAR_LOSSES = 3;
 /** If the customer starts again but no words follow, answer what there is after this long. */
 const RESUMED_MS = 4000;
+/** Once a sound is over, its last words arrive within about 100 ms. After this long there are none. */
+const WORDS_FOLLOW_MS = 400;
 /** After an order ID, a finished reply is kept back until this long after the customer's turn. */
 const DIGITS_MAY_FOLLOW_MS = 700;
 /** How long to stay quiet while waiting to learn whether a sound was speech. */
@@ -167,6 +169,7 @@ export class CallSession {
     try {
       const stt = await this.deps.openStt({
         onSpeechStart: () => this.onSpeechStart(),
+        onSpeechEnd: () => this.onSpeechEnd(),
         onPartial: (text) => this.onPartial(text),
         onFinal: (text) => this.onFinal(text),
         onLost: (error) => void this.onSttLost(error),
@@ -210,6 +213,12 @@ export class CallSession {
     clearTimeout(this.duckTimer);
     this.deps.send({ type: "duck", on: true });
     this.duckTimer = setTimeout(() => this.deps.send({ type: "duck", on: false }), DUCK_MS);
+  }
+
+  /** Without this, a cough or a late scrap of audio kept a finished reply waiting for RESUMED_MS. */
+  private onSpeechEnd(): void {
+    if (this.patience) this.answerIn(patienceMs(this.state.lastCustomerText));
+    if (this.reply?.held) this.hold(WORDS_FOLLOW_MS);
   }
 
   private onPartial(text: string): void {

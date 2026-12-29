@@ -66,6 +66,7 @@ async function startCall(answers: Answer[], options: { settings?: Partial<VoiceS
     hear(text: string) { ear.onFinal(text); return sleep(5); },
     partial(text: string) { ear.onPartial(text); return sleep(5); },
     voiceSensed() { ear.onSpeechStart(); return sleep(5); },
+    voiceStops() { ear.onSpeechEnd(); return sleep(5); },
     loseEar() { ear.onLost(new Error("dropped")); return sleep(5); },
     starts() { session.onMessage({ type: "playback_started", replyId: currentReply() }); return sleep(1); },
     finishes() { session.onMessage({ type: "playback_ended", replyId: currentReply(), playedMs: 1 }); return sleep(5); },
@@ -190,6 +191,20 @@ test("a reply is kept back while more may follow, then plays if nothing does", a
   assert.equal(sensed.audio.length, heardBefore[0]! + 1, "plays once the sound turned out to be noise");
   assert.equal(sensed.sent.at(-1)!.type, "reply_end", "the end is announced after the sound");
   await Promise.all([finish(sensed), finish(orderOnly)]);
+});
+
+test("a late scrap of the last sentence does not keep a finished reply waiting", async () => {
+  const call = await startCall([async () => { await sleep(20); return says("It is cancelled."); }]);
+  const before = call.audio.length;
+  await call.hear("haan, cancel kar do");
+  await call.voiceSensed();
+  await call.partial("do");
+  await sleep(60);
+  assert.equal(call.audio.length, before, "kept back while the customer may be talking");
+  await call.voiceStops();
+  await sleep(500);
+  assert.equal(call.audio.length, before + 1, "plays soon after the sound ends, not 4 seconds later");
+  await finish(call);
 });
 
 test("speaking while a tool runs keeps the model's memory in a valid order", async () => {
