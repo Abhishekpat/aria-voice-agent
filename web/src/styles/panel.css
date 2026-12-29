@@ -1,0 +1,71 @@
+/* The manager's control panel. */
+
+.field { padding: 7px var(--pad) 8px; border-top: 1px solid var(--hairline); }
+.field-name { display: flex; justify-content: space-between; align-items: baseline; width: 100%; font-weight: 600; font-size: 15px; line-height: 20px; }
+/* A legend normally sits on top of its fieldset's border. Floating puts it inside like any label. */
+legend.field-name { float: left; }
+legend.field-name + * { clear: both; }
+.field-inline { display: grid; grid-template-columns: 104px 1fr; align-items: center; }
+.field-inline legend.field-name + * { margin-top: 0; }
+.field-aside { font-size: 14px; font-weight: 450; color: var(--muted); }
+.field-note { font-size: 14px; line-height: 19px; color: var(--muted); margin-top: 4px; }
+.field-error { font-size: 14px; line-height: 19px; color: var(--fault); margin-top: 4px; }
+.speed-value { font-size: 22px; line-height: 24px; font-weight: 700; font-feature-settings: "tnum"; }
+
+/* A mixing-desk fader: thick track, ruled scale, square cap with a centre line. */
+.fader { appearance: none; display: block; width: 100%; height: 32px; background: none; cursor: grab; }
+.fader:active { cursor: grabbing; }
+.fader::-webkit-slider-runnable-track { height: 3px; background: var(--ink); }
+.fader::-moz-range-track { height: 3px; background: var(--ink); }
+/* The white line is the cap's own background showing between two thick borders. */
+.fader::-webkit-slider-thumb {
+  appearance: none; width: 14px; height: 28px; margin-top: -12.5px;
+  background: var(--face); border: solid var(--ink); border-width: 4px 6px; border-radius: 0;
+}
+.fader::-moz-range-thumb {
+  box-sizing: border-box; width: 14px; height: 28px;
+  background: var(--face); border: solid var(--ink); border-width: 4px 6px; border-radius: 0;
+}
+.fader:focus-visible { outline: none; box-shadow: none; }
+.fader:focus-visible::-webkit-slider-thumb { outline: 2px solid var(--ink); outline-offset: 2px; }
+.fader:focus-visible::-moz-range-thumb { outline: 2px solid var(--ink); outline-offset: 2px; }
+/* 7px is half the cap: the cap's centre never reaches the very end of the track. */
+.fader-ticks { display: flex; justify-content: space-between; margin: -3px 6.5px 0; height: 8px; }
+.fader-ticks i { width: 1px; height: 4px; background: var(--ink); }
+.fader-ticks i:nth-child(odd) { height: 8px; }
+.fader-scale { display: grid; grid-template-columns: 1fr auto 1fr; font-size: 14px; line-height: 17px; }
+.fader-scale span:last-child { text-align: right; }
+
+/* Chosen option: white, bold, with a square mark. The mark means colour is never the only sign. */
+.choice { margin-top: 5px; border: 1px solid var(--ink); }
+.option { position: relative; cursor: pointer; font-size: 15px; line-height: 20px; }
+.option input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; cursor: pointer; }
+.option b { font-weight: 550; }
+.option:has(:checked) { background: var(--face); }
+.option:has(:checked) b { font-weight: 700; }
+.option:has(:checked) b::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 6px; background: var(--ink); }
+.option:hover b { text-decoration: underline 2px; text-underline-offset: 3px; }
+.option:has(:focus-visible) { outline: 3px solid var(--ink); outline-offset: -3px; }
+
+.choice-list .option { flex: 1; display: grid; grid-template-columns: 96px 1fr; gap: 8px; padding: 4px 0 4px 10px; align-items: baseline; }
+.choice-list .option span { font-size: 14px; line-height: 19px; }
+.choice-list > * + * { border-top: 1px solid var(--hairline); }
+.voice-row { display: flex; }
+.voice-row .text-button { width: 60px; font-size: 14px; }
+.voice-row:has(:checked) { background: var(--face); }
+
+.choice-cells { display: flex; }
+.choice-cells .option { flex: 1 1 auto; padding: 6px 6px; text-align: center; white-space: nowrap; }
+.choice-cells .option + .option { border-left: 1px solid var(--ink); }
+
+.voice textarea {
+  display: block; width: 100%; height: 54px; margin-top: 5px; padding: 5px 10px; resize: vertical;
+  border: 1px solid var(--ink); background: var(--face); font-size: 15px; line-height: 21px;
+}
+.voice textarea::placeholder { color: var(--muted); opacity: 1; }
+
+@media (max-width: 999px) {
+  .choice-list .option, .choice-cells .option { padding-block: 12px; }
+  .choice-cells .option { padding-inline: 2px; }
+  .fader { height: 44px; }
+}
