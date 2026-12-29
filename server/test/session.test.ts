@@ -28,6 +28,7 @@ async function startCall(answers: Answer[], options: { settings?: Partial<VoiceS
   const requests: ChatMessage[][] = [];
   const styles: VoiceStyle[] = [];
   const spoken: string[] = [];
+  const audio: Buffer[] = [];
   const store = new Store();
   let ear!: SttEvents;
   let endedId = "";
@@ -54,12 +55,12 @@ async function startCall(answers: Answer[], options: { settings?: Partial<VoiceS
       },
     },
     send: (message) => { sent.push(structuredClone(message)); },
-    sendAudio() {}, onEnded: (id) => { endedId = id; },
+    sendAudio: (frame) => { audio.push(frame); }, onEnded: (id) => { endedId = id; },
   };
   const session = new CallSession("CALL-0001", { ...DEFAULT_SETTINGS, ...options.settings }, deps);
   const currentReply = () => sent.findLast((m) => m.type === "reply_start")!.replyId;
   const call = {
-    session, sent, requests, styles, spoken, store,
+    session, sent, requests, styles, spoken, audio, store,
     ended: () => endedId,
     lines: () => session.snapshot().transcript.map((l) => `${l.role}: ${l.text}`),
     hear(text: string) { ear.onFinal(text); return sleep(5); },
@@ -106,7 +107,7 @@ test("talking over Aria stops her and keeps only what was heard", async () => {
   assert.equal(line.interrupted, true);
   assert.ok(line.text.length < 40);
   await call.hear("wait one second, what about returns");
-  assert.match(String(call.requests.at(-1)!.at(-2)!.content), /interrupted by the customer/);
+  assert.match(String(call.requests.at(-1)!.at(-2)!.content), /…$/);
   await finish(call);
 });
 
@@ -150,12 +151,45 @@ test("a 'haan' said just before her question ends still counts as the answer", a
 
 test("a pause in the middle of a sentence is one turn, not two", async () => {
   const call = await startCall([says("Never heard."), says("Thanks.")]);
-  await call.hear("my order is ORD-103");
+  await call.hear("my order is delayed.");
   await call.hear("and the digits are 1177");
-  assert.equal(call.lines().at(-1), "customer: my order is ORD-103 and the digits are 1177");
+  assert.equal(call.lines().at(-1), "customer: my order is delayed and the digits are 1177");
   assert.equal(call.session.snapshot().state.customerTurn, 1);
   assert.doesNotMatch(JSON.stringify(call.requests.at(-1)), /Never heard/);
   await finish(call);
+});
+
+test("Aria waits when the customer pauses between digits, and reads them as one number", async () => {
+  const call = await startCall([says("And the last four digits?"), says("One moment.")]);
+  const before = call.audio.length;
+  for (const part of ["Where is my order number?", "One zero three.", "Last four digits are double one.", "Double seven."]) {
+    assert.equal(call.audio.length, before, `must stay quiet before "${part}"`);
+    await call.voiceSensed();
+    await call.hear(part);
+  }
+  assert.ok(call.audio.length > before);
+  const messages = call.requests.at(-1)!;
+  assert.match(String(messages.at(-1)!.content), /ORD-103 Last four digits are 1177/);
+  assert.equal(messages.filter((m) => m.role === "user").length, 1, "one turn, and the unheard reply is forgotten");
+  assert.equal(call.lines().filter((l) => l.startsWith("customer")).length, 1);
+  await finish(call);
+});
+
+test("a reply is kept back while more may follow, then plays if nothing does", async () => {
+  const sensed = await startCall([async () => { await sleep(20); return says("Within 7 days."); }]);
+  const orderOnly = await startCall([says("And the last four digits?")]);
+  const heardBefore = [sensed.audio.length, orderOnly.audio.length];
+  await Promise.all([sensed.hear("what is the return window?"), orderOnly.hear("Where is ORD-103?")]);
+  await sensed.voiceSensed();
+  await sleep(60);
+  assert.deepEqual([sensed.audio.length, orderOnly.audio.length], heardBefore, "both kept back");
+  await sleep(750);
+  assert.equal(orderOnly.audio.length, heardBefore[1]! + 1, "plays once no digits followed");
+  assert.equal(sensed.audio.length, heardBefore[0]);
+  await sleep(1100);
+  assert.equal(sensed.audio.length, heardBefore[0]! + 1, "plays once the sound turned out to be noise");
+  assert.equal(sensed.sent.at(-1)!.type, "reply_end", "the end is announced after the sound");
+  await Promise.all([finish(sensed), finish(orderOnly)]);
 });
 
 test("speaking while a tool runs keeps the model's memory in a valid order", async () => {

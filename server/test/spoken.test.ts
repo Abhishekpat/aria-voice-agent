@@ -44,6 +44,8 @@ test("numbers become digits for the model, everyday words do not", () => {
     "मैंने एक बार use किया": "मैंने एक बार use किया", "cancel kar do ek baar": "cancel kar do ek baar",
     "Mera order ek sau teen kahan hai": "Mera order ORD-103 kahan hai", "ORD 103": "ORD-103", "order number is 105": "order number is ORD-105",
     "₹2,600 ka order": "₹2,600 ka order", "order 850 rupees ka hai": "order 850 rupees ka hai",
+    "last four 1177": "last four 1177", "phone's last four double one double seven": "phone's last four 1177", "आख़िरी चार एक एक सात सात": "आख़िरी चार 1177",
+    "order 103 1177": "order ORD-103, 1177", "one zero three one one seven seven": "103, 1177",
     "ORD-103 aur 1177": "ORD-103 aur 1177", "three to five days": "three to five days",
   };
   for (const [said, expected] of Object.entries(cases)) assert.equal(clarifyNumbers(said), expected);

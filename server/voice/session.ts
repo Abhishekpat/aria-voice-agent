@@ -14,6 +14,7 @@ import type { ChatEvent, ChatMessage, streamChat, ToolCall } from "./llm.ts";
 import { buildPrompt, FIXED_LINES, replyReminder, TOOL_SPECS } from "./prompt.ts";
 import type { openStt, SttStream } from "./stt.ts";
 import { cleanForSpeech, heardPart, isClosing, isEcho, isFiller, isListeningSound, pronounce, saysGoodbye, SentenceSplitter, wantsToSpeak } from "./text.ts";
+import { joinParts, patienceMs, phoneDigitsMayFollow } from "./turn.ts";
 import { TTS_SAMPLE_RATE, type ReplyEvents, type SpokenReply, type VoiceStyle } from "./tts.ts";
 
 export interface CallStore extends OrderStore {
@@ -35,6 +36,10 @@ export interface CallDeps {
 
 const SILENCE_MS = 8000;
 const MAX_TOOL_ROUNDS = 4;
+/** If the customer starts again but no words follow, answer what there is after this long. */
+const RESUMED_MS = 4000;
+/** After an order ID, a finished reply is kept back until this long after the customer's turn. */
+const DIGITS_MAY_FOLLOW_MS = 700;
 /** How long to stay quiet while waiting to learn whether a sound was speech. */
 const DUCK_MS = 1800;
 /** Speech recognition always closes a turn within this time of the last sound. */
@@ -52,11 +57,15 @@ interface Reply {
   audioMs: number;
   /** Set when the browser reports sound. Until then the customer has heard nothing. */
   audibleAt: number | null;
+  /** Sound kept back while it is unclear whether the customer has finished. Null when it goes straight out. */
+  held: (() => void)[] | null;
   line: TranscriptLine | null;
   /** The model's own record of this reply, shortened if Aria is interrupted. */
   memory: { role: "assistant"; content: string | null } | null;
   audioComplete: boolean;
   endAfter: EndReason | null;
+  /** When each stage was reached, to see where the response time goes. */
+  marks: { heard: number; words?: number; audio?: number };
 }
 
 /** The record names one language per call: the one the customer used most, not the one they ended in. */
@@ -85,6 +94,9 @@ export class CallSession {
   private limitTimer: NodeJS.Timeout | undefined;
   private playbackTimer: NodeJS.Timeout | undefined;
   private duckTimer: NodeJS.Timeout | undefined;
+  private holdTimer: NodeJS.Timeout | undefined;
+  /** Set while Aria waits because the customer's turn sounds unfinished. */
+  private patience: NodeJS.Timeout | null = null;
   /** When the last loud microphone audio arrived. The response-time clock starts here. */
   private lastVoiceAt = Date.now();
   private noiseFloor = 200;
@@ -113,6 +125,8 @@ export class CallSession {
     this.deps.send({ type: "ready", callId: this.id, startedAt: new Date(this.startedAt).toISOString(), sampleRate: TTS_SAMPLE_RATE });
     this.deps.send({ type: "orders", orders: await this.deps.store.listOrders() });
     this.limitTimer = setTimeout(() => {
+      if (this.patience) clearTimeout(this.patience);
+      this.patience = null;
       this.stopReply();
       this.sayFixed(FIXED_LINES.timeLimit[this.language], "TIME_LIMIT");
     }, config.maxCallMinutes * 60_000);
@@ -184,6 +198,8 @@ export class CallSession {
 
   /** Words take about a second to arrive. Until then Aria only lowers her voice, and raises it again if it was noise. */
   private onSpeechStart(): void {
+    if (this.patience) this.answerIn(RESUMED_MS);
+    this.hold(DUCK_MS);
     if (!this.reply?.audibleAt || this.reply.endAfter) return;
     clearTimeout(this.duckTimer);
     this.deps.send({ type: "duck", on: true });
@@ -192,6 +208,8 @@ export class CallSession {
 
   private onPartial(text: string): void {
     if (this.ended) return;
+    if (this.patience) this.answerIn(RESUMED_MS);
+    if (this.reply?.held) this.hold(RESUMED_MS);
     this.restartSilenceTimer();
     if (this.reply?.audibleAt && isEcho(text, this.reply.text)) return;
     this.deps.send({ type: "partial", text });
@@ -212,8 +230,9 @@ export class CallSession {
       this.interrupt();
     }
     // The customer paused, then kept going before hearing any answer: it is still the same turn.
-    const sameTurn = reply !== null && !reply.audibleAt;
-    if (sameTurn) {
+    const unheard = reply !== null && !reply.audibleAt;
+    const sameTurn = unheard || this.patience !== null;
+    if (unheard) {
       this.forget(reply);
       this.stopReply();
     }
@@ -235,15 +254,48 @@ export class CallSession {
 
     const last = this.transcript.at(-1);
     if (sameTurn && last?.role === "customer") {
-      last.text += ` ${text}`;
+      last.text = joinParts(last.text, text);
       this.deps.send({ type: "line", line: last });
     } else {
       this.state.customerTurn++;
       this.addLine({ role: "customer", text });
     }
-    this.state.lastCustomerText = this.transcript.at(-1)!.text;
-    this.memory.push({ role: "user", content: clarifyNumbers(text) });
-    void this.think(this.startReply());
+    const whole = this.transcript.at(-1)!.text;
+    this.state.lastCustomerText = whole;
+    if (sameTurn && this.memory.at(-1)?.role === "user") this.memory.pop();
+    this.memory.push({ role: "user", content: clarifyNumbers(whole) });
+    this.answerIn(patienceMs(whole));
+    if (this.state.verifiedOrderIds.size === 0 && phoneDigitsMayFollow(whole)) this.hold(DIGITS_MAY_FOLLOW_MS);
+  }
+
+  /** Starts the reply now, or a little later if the customer may not have finished. */
+  private answerIn(ms: number): void {
+    if (this.patience) clearTimeout(this.patience);
+    this.patience = null;
+    if (ms === 0) return void this.think(this.startReply());
+    this.patience = setTimeout(() => {
+      this.patience = null;
+      void this.think(this.startReply());
+    }, ms);
+  }
+
+  /** Keeps back a reply nobody has heard yet. If the customer goes on talking, it is dropped and never played. */
+  private hold(ms: number): void {
+    const reply = this.reply;
+    const alreadyOut = reply !== null && reply.audioMs > 0 && !reply.held;
+    if (!reply || reply.endAfter || alreadyOut) return;
+    reply.held ??= [];
+    clearTimeout(this.holdTimer);
+    this.holdTimer = setTimeout(() => {
+      const waiting = reply.held ?? [];
+      reply.held = null;
+      for (const send of waiting) send();
+    }, ms);
+  }
+
+  private deliver(reply: Reply, send: () => void): void {
+    if (reply.held) reply.held.push(send);
+    else send();
   }
 
   /* ---------- Speaking ---------- */
@@ -255,7 +307,8 @@ export class CallSession {
     const style: VoiceStyle = { voice: settings.voice, speed: settings.speed, languageCode: this.language === "English" ? "en-IN" : "hi-IN" };
     const reply: Reply = {
       id, settings, language: this.language, endAfter, abort: new AbortController(), text: "", audioMs: 0,
-      audibleAt: null, line: null, memory: null, audioComplete: false,
+      audibleAt: null, held: null, line: null, memory: null, audioComplete: false,
+      marks: { heard: Date.now() },
       speech: this.deps.voice.speak(style, {
         onAudio: (pcm) => this.onSpeech(reply, pcm),
         onDone: () => this.onSpeechDone(reply),
@@ -273,6 +326,7 @@ export class CallSession {
   private say(reply: Reply, piece: string): void {
     const text = cleanForSpeech(piece);
     if (!text) return;
+    reply.marks.words ??= Date.now();
     reply.text = reply.text ? `${reply.text} ${text}` : text;
     reply.speech.say(pronounce(text));
     if (reply.line) {
@@ -292,20 +346,23 @@ export class CallSession {
 
   private onSpeech(reply: Reply, pcm: Buffer): void {
     if (this.reply !== reply) return;
+    reply.marks.audio ??= Date.now();
     const header = Buffer.alloc(4);
     header.writeUInt32LE(reply.id);
-    this.deps.sendAudio(Buffer.concat([header, pcm]));
+    this.deliver(reply, () => this.deps.sendAudio(Buffer.concat([header, pcm])));
     reply.audioMs += (pcm.length / 2 / TTS_SAMPLE_RATE) * 1000;
   }
 
   private onSpeechDone(reply: Reply): void {
     if (this.reply !== reply) return;
-    reply.audioComplete = true;
-    this.deps.send({ type: "reply_end", replyId: reply.id });
-    // If the browser never reports the end, do not wait for ever.
-    const left = reply.audibleAt ? reply.audioMs - (Date.now() - reply.audibleAt) : reply.audioMs;
-    clearTimeout(this.playbackTimer);
-    this.playbackTimer = setTimeout(() => this.onPlayed(reply.id), Math.max(0, left) + 3000);
+    this.deliver(reply, () => {
+      reply.audioComplete = true;
+      this.deps.send({ type: "reply_end", replyId: reply.id });
+      // If the browser never reports the end, do not wait for ever.
+      const left = reply.audibleAt ? reply.audioMs - (Date.now() - reply.audibleAt) : reply.audioMs;
+      clearTimeout(this.playbackTimer);
+      this.playbackTimer = setTimeout(() => this.onPlayed(reply.id), Math.max(0, left) + 3000);
+    });
   }
 
   private onAudible(replyId: number): void {
@@ -318,6 +375,13 @@ export class CallSession {
       ...(answersCustomer && this.speechEndedAt !== null && { latencyMs: reply.audibleAt - this.speechEndedAt }),
     });
     this.setStatus("speaking");
+    if (answersCustomer) this.logTiming(reply);
+  }
+
+  private logTiming({ id, marks, audibleAt }: Reply): void {
+    const { heard, words = heard, audio = words } = marks;
+    const endOfTurn = this.speechEndedAt === null ? "?" : heard - this.speechEndedAt;
+    console.log(`[call ${this.id}] reply ${id}: end of turn ${endOfTurn} ms, model and tools ${words - heard} ms, voice ${audio - words} ms, browser ${audibleAt! - audio} ms`);
   }
 
   private onPlayed(replyId: number): void {
@@ -340,11 +404,12 @@ export class CallSession {
     if (!reply?.audibleAt) return;
     const heard = heardPart(reply.text, Date.now() - reply.audibleAt, this.expectedMs(reply));
     if (reply.line) {
-      Object.assign(reply.line, { text: heard, interrupted: true });
+      Object.assign(reply.line, { text: heard || "…", interrupted: true });
       this.deps.send({ type: "line", line: reply.line });
     }
     this.forget(reply);
-    this.memory.push({ role: "assistant", content: `${heard} [interrupted by the customer]` });
+    // Only "…" marks the cut: the model once read a longer note aloud.
+    this.memory.push({ role: "assistant", content: `${heard}…` });
     // If they cut in before hearing which order it is about, their "yes" cannot count.
     const pending = this.state.pendingCancel;
     if (pending && !heard.includes(pending.orderId)) this.state.pendingCancel = null;
@@ -367,6 +432,7 @@ export class CallSession {
   private stopReply(): void {
     clearTimeout(this.playbackTimer);
     clearTimeout(this.duckTimer);
+    clearTimeout(this.holdTimer);
     const reply = this.reply;
     if (!reply) return;
     this.reply = null;
@@ -477,7 +543,7 @@ export class CallSession {
 
   private restartSilenceTimer(): void {
     clearTimeout(this.silenceTimer);
-    if (this.reply || this.ended) return;
+    if (this.reply || this.ended || this.patience) return;
     this.silenceTimer = setTimeout(() => {
       if (this.checkedIn) return this.sayFixed(FIXED_LINES.silenceGoodbye[this.language], "SILENCE");
       this.checkedIn = true;
@@ -495,7 +561,7 @@ export class CallSession {
   async end(reason: EndReason): Promise<void> {
     if (this.ended) return;
     this.ended = true;
-    for (const timer of [this.silenceTimer, this.limitTimer, this.playbackTimer, this.duckTimer]) clearTimeout(timer);
+    for (const timer of [this.silenceTimer, this.limitTimer, this.playbackTimer, this.duckTimer, this.patience ?? undefined]) clearTimeout(timer);
     this.stopReply();
     this.stt?.close();
     this.deps.voice.close();

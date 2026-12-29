@@ -17,6 +17,8 @@ export const config = {
   deepgramKey: env("DEEPGRAM_API_KEY"),
   geminiKey: env("GEMINI_API_KEY"),
   sttFirst: env("STT_PROVIDER") === "sarvam" ? ("sarvam" as const) : ("deepgram" as const),
+  /** Silence after which the customer's turn is over. Shorter answers sooner but cuts in more often. */
+  endOfTurnMs: Number(env("END_OF_TURN_MS")) || 300,
   /** Protects the free credits behind a public link. */
   maxCallMinutes: 8,
   maxLiveCalls: 4,

@@ -18,7 +18,8 @@ export interface SttStream {
 }
 type Provider = { name: string; key: string; open(events: SttEvents): Promise<SttStream> };
 
-const KEY_TERMS = ["Aria", "Aura", "ORD", "COD", "UPI", "serum", "sunscreen", "toner"];
+// "ORD" is left out on purpose: with it in the list, lone digits were written down as "ORD".
+const KEY_TERMS = ["Aura Skincare", "COD", "UPI", "serum", "sunscreen", "toner"];
 const CONNECT_TIMEOUT_MS = 5000;
 
 /** Opens a socket and resolves once it is usable. `read` turns one provider message into our events. */
@@ -75,7 +76,7 @@ function openDeepgram(events: SttEvents): Promise<SttStream> {
 function openSarvam(events: SttEvents): Promise<SttStream> {
   const query = new URLSearchParams({
     model: "saaras:v4", language_code: "auto", mode: "codemix", stream_type: "fast", endpointing: "vad",
-    encoding: "linear16", sample_rate: "16000", threshold: "0.5", silence_duration_ms: "400", min_speech_duration_ms: "120",
+    encoding: "linear16", sample_rate: "16000", threshold: "0.5", silence_duration_ms: String(config.endOfTurnMs), min_speech_duration_ms: "120",
     keyterms: JSON.stringify(KEY_TERMS),
   });
   return openSocket("Sarvam", `wss://api.sarvam.ai/speech-to-text-realtime/ws?${query}`, { "Api-Subscription-Key": config.sarvamKey },

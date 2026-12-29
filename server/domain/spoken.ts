@@ -100,6 +100,20 @@ export const isNumberWord = (word: string): boolean => {
   return /^[\d०-९]+$/.test(w) || [UNITS, TEENS, TENS, REPEAT, HINDI_TWO_DIGIT].some((table) => Object.hasOwn(table, w)) || HUNDRED.has(w);
 };
 
+/** In "last four 1177" the "four" says how many digits follow. It is not one of them. */
+const LAST = new Set(["last", "aakhri", "akhri", "aakhiri", "लास्ट", "आखिरी", "आख़िरी"].map(nfc));
+const FOUR = new Set(["four", "4", "char", "chaar", "चार", "फोर", "फ़ोर"].map(nfc));
+const isCount = (previous: string | undefined, word: string): boolean =>
+  previous !== undefined && LAST.has(nfc(previous).toLowerCase()) && FOUR.has(nfc(word).toLowerCase());
+
+/** The number a sentence ends on: "last four digits are double one" -> digits "11", words 2. */
+export function digitsAtEnd(text: string): { digits: string; words: number; before: string } {
+  const all = text.trim().split(/\s+/);
+  let from = all.length;
+  while (from > 0 && isNumberWord(all[from - 1]!) && !isCount(all[from - 2], all[from - 1]!)) from--;
+  return { digits: spokenDigits(all.slice(from).join(" ")), words: all.length - from, before: all.slice(0, from).join(" ") };
+}
+
 /** "order 103" or "ऑर्डर नंबर 103", but not "order 850 rupees". */
 const NAMED_ORDER = /(\border|\bord|ऑर्डर|आर्डर|ओआरडी)((?:\s+(?:id|number|no|is|नंबर|आईडी|है))*[\s:,-]+)([1-9]\d{2})(?!\d|,\d)(?!\s*(?:rs|rupee|₹|रुप|टका|ka\b|का))/giu;
 
@@ -120,11 +134,14 @@ function numbersAsDigits(text: string): string {
     const closeRun = () => {
       const loose = run.at(-1) === "and" ? [run.pop()!] : [];
       const digits = run.length > 1 ? spokenDigits(run.join(" ")) : "";
-      out.push(...(digits.length >= 3 ? [digits] : run), ...loose);
+      // Seven digits in one breath are an order ID and then the phone digits.
+      const number = digits.length === 7 ? `${digits.slice(0, 3)}, ${digits.slice(3)}` : digits;
+      out.push(...(digits.length >= 3 ? [number] : run), ...loose);
       run = [];
     };
     for (const word of phrase.split(/\s+/)) {
-      if (isNumberWord(word) || (word === "and" && HUNDRED.has(run.at(-1) ?? ""))) run.push(word);
+      if (run.length === 0 && isCount(out.at(-1), word)) out.push(word);
+      else if (isNumberWord(word) || (word === "and" && HUNDRED.has(run.at(-1) ?? ""))) run.push(word);
       else {
         closeRun();
         out.push(word);

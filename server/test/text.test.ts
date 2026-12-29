@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { cleanSettings, DEFAULT_SETTINGS } from "../config.ts";
 import { detectLanguage } from "../voice/language.ts";
+import { patienceMs, phoneDigitsMayFollow } from "../voice/turn.ts";
 import { heardPart, pronounce, saysGoodbye, SentenceSplitter } from "../voice/text.ts";
 
 test("language is detected per turn", () => {
@@ -12,6 +13,19 @@ test("language is detected per turn", () => {
     ["ek ek saat saat", null], ["one zero three", null], ["तैंतालीस इक्कीस", null], ["1177", null], ["okay", null], ["ORD-103", null], ["", null],
   ];
   for (const [text, expected] of cases) assert.equal(detectLanguage(text), expected, text);
+});
+
+test("finished sentences are answered at once, unfinished ones get time", () => {
+  const finished = ["Where is my order?", "मेरा order कहाँ है?", "It's ORD-103, last four digits 1177.", "Yes.", "हाँ, cancel कर दो।", "1177",
+    "I don't remember my order number, sorry.", "मुझे order number याद नहीं है।", "My cart is ₹499.", "What is your return policy?", "नमस्ते",
+    "I don't have my order number", "What is my order number?", "मेरे पास order ID नहीं है", "Where is it?", "I want to cancel it.", "order cancel kar do",
+    "I want this one", "my last four is 1177", "the last four 1177", "103 1177", "one zero three, one one seven seven"];
+  for (const text of finished) assert.equal(patienceMs(text), 0, text);
+  const unfinished = ["My order number is", "Where is my order number?", "मेरा order number है।", "Last four digits are 11.", "और last four digits हैं", "ORD",
+    "I want to cancel my order and", "11", "last four 117", "my phone number ends in 4", "last four digits are double one", "one one", "phone के आख़िरी चार अंक एक एक सात", "103 one one", "it's the last four"];
+  for (const text of unfinished) assert.ok(patienceMs(text) >= 1000, text);
+  for (const text of ["Where is ORD-103?", "मेरा order number है एक सौ तीन।", "one zero three"]) assert.ok(phoneDigitsMayFollow(text), text);
+  for (const text of ["It's ORD-103, 1177.", "Where is my order?", "last four 117"]) assert.ok(!phoneDigitsMayFollow(text), text);
 });
 
 test("sentences are cut early but never inside a number or code", () => {
