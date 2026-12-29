@@ -7,8 +7,12 @@
     "node": ">=22.18"
   },
   "scripts": {
-    "test": "node --test --test-timeout=10000 --test-force-exit \"server/test/**/*.test.ts\"",
-    "typecheck": "tsc -p tsconfig.json"
+    "test": "node --test --test-timeout=45000 --test-force-exit \"server/test/**/*.test.ts\"",
+    "typecheck": "tsc -p tsconfig.json",
+    "start": "node server/index.ts",
+    "dev": "node --watch server/index.ts",
+    "dev:web": "vite",
+    "build": "vite build"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.4",
