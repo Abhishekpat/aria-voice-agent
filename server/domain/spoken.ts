@@ -1,3 +1,5 @@
+import { HINDI_TWO_DIGIT } from "./hindi-numbers.ts";
+
 // Turning what people SAY into what the database needs.
 // The model usually passes clean values; this is the safety net for when it does not.
 
@@ -65,8 +67,9 @@ export function spokenDigits(input: string): string {
       if (words[j] === "and") j++;
       const rest = words[j];
       const unit = rest === undefined ? undefined : UNITS[rest];
-      out += unit === undefined ? "00" : `0${unit}`;
-      if (unit !== undefined) i = j;
+      const pair = rest === undefined ? undefined : (TEENS[rest] ?? HINDI_TWO_DIGIT[rest]);
+      out += pair ?? (unit === undefined ? "00" : `0${unit}`);
+      if (pair !== undefined || unit !== undefined) i = j;
       continue;
     }
     const tens = TENS[word];
@@ -80,7 +83,7 @@ export function spokenDigits(input: string): string {
       }
       continue;
     }
-    out += TEENS[word] ?? UNITS[word] ?? "";
+    out += TEENS[word] ?? UNITS[word] ?? HINDI_TWO_DIGIT[word] ?? "";
   }
   return out;
 }
@@ -113,6 +116,9 @@ const YES_PHRASES = [
 const NOT_CLEAR = new Set([
   "no", "nope", "nah", "not", "dont", "don't", "never", "stop", "wait", "hold", "but", "maybe", "later",
   "actually", "instead", "keep", "if", "unless", "think",
+  // "haan, bolo" and "yes, I'm listening" mean "go on", not "cancel it".
+  "listening", "hello", "bol", "bolo", "boliye", "bolie", "boliyega", "sun", "suno", "suniye",
+  "बोल", "बोलो", "बोलिए", "बोलिये", "सुन", "सुनो", "सुनिए", "सुनिये", "हेलो", "हैलो",
   "what", "when", "how", "why", "which", "where", "who",
   "nahi", "nahin", "nahii", "mat", "na", "ruko", "rukiye", "ruk", "lekin", "par", "magar", "shayad", "rehne", "baad",
   "kya", "kab", "kaise", "kyun", "kyu", "kitna", "kitne", "kaun", "kahan",
