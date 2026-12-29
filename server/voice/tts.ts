@@ -76,32 +76,30 @@ export class Voice {
 /** One reply being spoken. Text goes in piece by piece, audio comes out as it is ready. */
 export class SpokenReply {
   private socket: WebSocket | null = null;
-  private waiting: string[] = [];
-  private flushes = 0;
-  private finals = 0;
+  private readonly pieces: string[] = [];
+  /** Pieces whose audio has fully arrived. Sarvam answers every flush with one "final". */
+  private finished = 0;
   private lastText = false;
   private over = false;
+  private retried = false;
+  private readonly style: VoiceStyle;
   private readonly events: ReplyEvents;
 
-  constructor(connecting: Promise<WebSocket>, style: VoiceStyle, events: ReplyEvents) {
+  private readonly reconnect: () => Promise<WebSocket>;
+
+  /** `reconnect` is replaced in tests. */
+  constructor(connecting: Promise<WebSocket>, style: VoiceStyle, events: ReplyEvents, reconnect = connect) {
+    this.reconnect = reconnect;
+    this.style = style;
     this.events = events;
-    connecting.then((socket) => {
-      if (this.over) return socket.close();
-      this.socket = socket;
-      socket.on("message", (data) => this.receive(String(data)));
-      socket.on("error", (error) => this.fail(error));
-      socket.on("close", (code) => this.fail(new Error(`Sarvam voice closed early (${code})`)));
-      socket.send(configMessage(style));
-      for (const message of this.waiting) socket.send(message);
-      this.waiting = [];
-    }, (error: Error) => this.fail(error));
+    this.use(connecting);
   }
 
   /** Each piece is flushed so it is spoken now, not when the buffer fills. */
   say(text: string): void {
-    this.send({ type: "text", data: { text } });
-    this.send({ type: "flush" });
-    this.flushes++;
+    if (this.over) return;
+    this.pieces.push(text);
+    this.sendPiece(text);
   }
 
   /** No more text is coming. onDone fires when the last audio has arrived. */
@@ -115,11 +113,23 @@ export class SpokenReply {
     this.socket?.close();
   }
 
-  private send(message: object): void {
-    if (this.over) return;
-    const text = JSON.stringify(message);
-    if (this.socket) this.socket.send(text);
-    else this.waiting.push(text);
+  private use(connecting: Promise<WebSocket>): void {
+    connecting.then((socket) => {
+      if (this.over) return socket.close();
+      this.socket = socket;
+      const failed = (error: Error) => { if (this.socket === socket) this.fail(error); };
+      socket.on("message", (data) => { if (this.socket === socket) this.receive(String(data)); });
+      socket.on("error", failed);
+      socket.on("close", (code) => failed(new Error(`Sarvam voice closed early (${code})`)));
+      socket.send(configMessage(this.style));
+      for (const piece of this.pieces.slice(this.finished)) this.sendPiece(piece);
+    }, (error: Error) => this.fail(error));
+  }
+
+  private sendPiece(text: string): void {
+    if (!this.socket) return; // sent by use() once connected
+    this.socket.send(JSON.stringify({ type: "text", data: { text } }));
+    this.socket.send(JSON.stringify({ type: "flush" }));
   }
 
   private receive(raw: string): void {
@@ -127,23 +137,31 @@ export class SpokenReply {
     const message = JSON.parse(raw) as { type: string; data?: { audio?: string; event_type?: string; message?: string } };
     if (message.type === "audio" && message.data?.audio) this.events.onAudio(Buffer.from(message.data.audio, "base64"));
     if (message.type === "event" && message.data?.event_type === "final") {
-      this.finals++;
+      this.finished++;
       this.checkDone();
     }
     if (message.type === "error") this.fail(new Error(`Sarvam voice: ${message.data?.message ?? "unknown error"}`));
   }
 
   private checkDone(): void {
-    if (this.over || !this.lastText || this.finals < this.flushes) return;
+    if (this.over || !this.lastText || this.finished < this.pieces.length) return;
     this.over = true;
     this.socket?.close();
     this.events.onDone();
   }
 
+  /** One failure is retried on a new connection, from the first piece that had not been spoken. */
   private fail(error: Error): void {
     if (this.over) return;
+    const broken = this.socket;
+    this.socket = null;
+    broken?.close();
+    if (!this.retried) {
+      this.retried = true;
+      console.warn("[tts] trying again after:", error.message);
+      return this.use(this.reconnect());
+    }
     this.over = true;
-    this.socket?.close();
     this.events.onError(error);
   }
 }
