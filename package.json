@@ -12,7 +12,8 @@
     "start": "node server/index.ts",
     "dev": "node --watch server/index.ts",
     "dev:web": "vite",
-    "build": "vite build"
+    "build": "vite build",
+    "eval": "node server/eval/run.ts"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.4",
