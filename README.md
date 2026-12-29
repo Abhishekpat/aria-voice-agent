@@ -1,5 +1,7 @@
 # Aria, a voice agent for Aura Skincare
 
+**Live app: https://aria-voice-agent-eosin.vercel.app** (open it in Chrome, no login needed)
+
 Aria answers customer calls in the browser, in English, Hindi and Hinglish. She looks up orders, cancels them when the rules allow it, and hands the call to a person when she should. A manager can change how she speaks during a call, and every finished call is saved, summarised and scored.
 
 ![A live call: the sample orders, Aria as a drop of serum, the transcript with response times, and the control panel](docs/live-call.png)
@@ -37,7 +39,11 @@ The other keys in `.env.example` are optional. Deepgram and Gemini add a second 
 |---|---|
 | `npm test` | Rules, call flow, scoring and storage, with no API keys needed |
 | `npm run eval` | 36 scripted customers against the real language model |
-| `npm run eval:voice` | Four full calls with real audio, against a running server |
+| `npm run eval:voice` | Four full calls with real audio, against a running server. `TARGET=https://...` tests a hosted one |
+
+### Put it online
+
+The live app runs on Vercel in Mumbai, close to the speech services, with a Neon Postgres database in Singapore. Set `SARVAM_API_KEY` and `DATABASE_URL` in the Vercel project, then run `vercel deploy --prod`. The same server runs on both: [server/index.ts](server/index.ts) starts it on a laptop and [api/server.ts](api/server.ts) starts it on Vercel.
 
 ## How it works
 
@@ -73,12 +79,13 @@ Five checks are done by code, such as "verified the caller before sharing order 
 
 ## Measured results
 
-Measured on 29 December 2026 on a laptop, with a synthetic voice as the customer.
+Measured on 29 and 30 December 2026, with a synthetic voice as the customer. Response time runs from the customer's last sound to Aria's first.
 
 | | Result |
 |---|---|
-| Customer's last sound to Aria's first | 1.08 s median, 1.60 s slowest, over 10 replies |
-| The slowest kind of reply: finding an order and starting to cancel it in one go | 2.1 s, once. It took 1.4 to 1.7 s in three other calls |
+| Response time on the live app, four calls at once | 0.79 s median, 1.67 s slowest, over 10 replies |
+| Response time on a laptop, same test | 1.08 s median, 1.60 s slowest, over 10 replies |
+| The slowest kind of reply: finding an order and starting to cancel it in one go | 1.2 to 1.4 s on the live app. On the laptop 1.4 to 1.7 s, and 2.1 s once |
 | Scripted customers handled as expected | 35 of 36 in the latest run. The miss was a correct answer that ran too long |
 | Pauses of 500 to 900 ms while giving an order ID and digits | All 4 test calls heard the numbers correctly |
 
@@ -87,5 +94,7 @@ Measured on 29 December 2026 on a laptop, with a synthetic voice as the customer
 - **The voice has no second provider.** A failed connection is retried once, then the call ends with a clear message.
 - **The backup providers have not been tried with real keys.** The switch-over has only been tested with simulated failures.
 - **Most testing used synthetic voices.** Strong accents, noisy streets and loud laptop speakers need more real calls.
-- **Four calls at a time, eight minutes each.** This protects the credit behind a public link. The next caller is told the lines are busy.
+- **Four calls at a time on each server.** This protects the credit behind a public link. The next caller is told the lines are busy.
+- **Online calls end after four minutes.** The free host closes every connection at five, so Aria says goodbye and saves the record before that. On a laptop the limit is eight.
+- **The host's support for live connections is still in public beta.** The same code also runs on any host that keeps a Node server running.
 - **Anyone with the link can read the call history,** because the brief asked for no login. A real deployment would need one.

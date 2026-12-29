@@ -14,6 +14,8 @@ const SCRIPTS: Record<string, string[]> = {
   hindi: ["नमस्ते, मेरी टोनर की बोतल टूटी हुई आई है। ऑर्डर नंबर एक सौ छह है, और फ़ोन नंबर के आख़िरी चार अंक चौबीस अड़सठ हैं।"],
   switching: ["What is your return policy?", "अच्छा, और shipping कितने की है?", "Okay, and how long does delivery take?"],
 };
+/** Set TARGET to a public address to test the hosted app instead. */
+const TARGET = process.env.TARGET || `http://localhost:${config.port}`;
 const CUSTOMER_VOICE = process.env.CUSTOMER_VOICE || "ishita_enhi_customer";
 const FRAME_MS = 40;
 const FRAME_SAMPLES = (MIC_SAMPLE_RATE * FRAME_MS) / 1000;
@@ -35,7 +37,7 @@ async function call(name: string, lines: string[]): Promise<number[]> {
     const samples = toMicrophone(await speakOnce(text, { voice: CUSTOMER_VOICE, speed: 1, languageCode: "hi-IN" }));
     return samples.slice(0, lastSound(samples) + 1);
   }));
-  const socket = new WebSocket(`ws://localhost:${config.port}/ws`);
+  const socket = new WebSocket(`${TARGET.replace(/^http/, "ws")}/ws`);
   const send = (message: ClientMessage) => socket.send(JSON.stringify(message));
   const log: string[] = [];
   const waits: number[] = [];
@@ -104,7 +106,7 @@ async function call(name: string, lines: string[]): Promise<number[]> {
 const wanted = process.argv[2];
 const chosen = Object.entries(SCRIPTS).filter(([name]) => !wanted || name === wanted);
 // Fresh orders before and after, so the cancellation is real and the demo data is left as it was.
-const resetOrders = () => fetch(`http://localhost:${config.port}/api/orders/reset`, { method: "POST" });
+const resetOrders = () => fetch(`${TARGET}/api/orders/reset`, { method: "POST" });
 await resetOrders();
 const all = (await Promise.all(chosen.map(([name, lines]) => call(name, lines)))).flat().sort((a, b) => a - b);
 await resetOrders();
