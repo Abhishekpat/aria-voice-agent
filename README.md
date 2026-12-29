@@ -2,7 +2,9 @@
 
 Aria answers customer calls in the browser, in English, Hindi and Hinglish. She looks up orders, cancels them when the rules allow it, and hands the call to a person when she should. A manager can change how she speaks during a call, and every finished call is saved, summarised and scored.
 
-![A live call: the voice strip, the transcript with response times, and the control panel](docs/live-call.png)
+![A live call: the sample orders, Aria as a drop of serum, the transcript with response times, and the control panel](docs/live-call.png)
+
+Aria is drawn as a drop of serum. It moves with both voices, comes apart while she thinks, and the colour behind it shows whose turn it is.
 
 ## Try it
 
@@ -76,6 +78,7 @@ Measured on 29 December 2026 on a laptop, with a synthetic voice as the customer
 | | Result |
 |---|---|
 | Customer's last sound to Aria's first | 1.08 s median, 1.60 s slowest, over 10 replies |
+| The slowest kind of reply: finding an order and starting to cancel it in one go | 2.1 s, once. It took 1.4 to 1.7 s in three other calls |
 | Scripted customers handled as expected | 35 of 36 in the latest run. The miss was a correct answer that ran too long |
 | Pauses of 500 to 900 ms while giving an order ID and digits | All 4 test calls heard the numbers correctly |
 
