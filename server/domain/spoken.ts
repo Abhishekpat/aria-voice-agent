@@ -1,4 +1,4 @@
-import { HINDI_TWO_DIGIT } from "./hindi-numbers.ts";
+import { AMBIGUOUS_NUMBERS, HINDI_TWO_DIGIT } from "./hindi-numbers.ts";
 
 // Turning what people SAY into what the database needs.
 // The model usually passes clean values; this is the safety net for when it does not.
@@ -48,6 +48,7 @@ export function spokenDigits(input: string): string {
     const word = words[i]!;
     const next = words[i + 1];
 
+    if (AMBIGUOUS_NUMBERS.has(word)) return "";
     if (/^\d+$/.test(word)) {
       out += word;
       continue;

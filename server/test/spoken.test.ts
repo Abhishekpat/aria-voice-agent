@@ -31,7 +31,8 @@ test("phone digits", () => {
   const hindiPairs = { "तैंतालीस इक्कीस": "4321", "अट्ठासी नब्बे": "8890", "ग्यारह सतहत्तर": "1177", "छप्पन शून्य दो": "5602",
     "तिहत्तर पैंतालीस": "7345", "tihattar paintaalis": "7345", "चौबीस अड़सठ": "2468" };
   for (const [said, digits] of Object.entries(hindiPairs)) assert.equal(normalizeLast4(said), digits, said);
-  assert.equal(normalizeLast4("ek saath saat saat"), null, "ambiguous saath must not become a digit");
+  assert.equal(normalizeLast4("ek saath ek saat saat"), null, "one unclear digit voids the number");
+  assert.equal(normalizeOrderId("ek saath zero teen"), null, "one unclear digit voids the number");
   for (const said of ["117", "11777", "", "don't know", null]) assert.equal(normalizeLast4(said), null, String(said));
 });
 

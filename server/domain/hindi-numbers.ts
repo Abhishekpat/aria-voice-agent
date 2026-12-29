@@ -17,7 +17,9 @@ for (const entry of LIST.trim().split(/[|\n]/)) {
   const [value, ...spellings] = entry.trim().split(" ");
   for (const word of spellings) HINDI_TWO_DIGIT[word.normalize("NFC")] = value!;
 }
-// "saath" is how many people write both सात (7) and साठ (60). It is a guess either way, so it maps to nothing.
-delete HINDI_TWO_DIGIT.saath;
-// Likewise "tees" is written for both 23 and 30.
-delete HINDI_TWO_DIGIT.tees;
+/**
+ * Spellings used for two different numbers: "saath" is 7 or 60, "tees" is 23 or 30.
+ * Hearing one makes the whole number unusable, so Aria asks again instead of guessing.
+ */
+export const AMBIGUOUS_NUMBERS = new Set(["saath", "tees"]);
+for (const word of AMBIGUOUS_NUMBERS) delete HINDI_TWO_DIGIT[word];
