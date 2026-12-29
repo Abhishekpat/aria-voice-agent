@@ -16,7 +16,7 @@ export interface SttStream {
   send(pcm: Buffer): void;
   close(): void;
 }
-type Provider = { name: string; key: string; open(events: SttEvents): Promise<SttStream> };
+export type EarProvider = { name: string; key: string; open(events: SttEvents): Promise<SttStream> };
 
 // No hint words on purpose. With "COD" and "serum" as hints, "cancel कर दो" was heard as "COD कर दो" and
 // "toner" as "serum". The same recordings without hints were all heard correctly.
@@ -88,16 +88,16 @@ function openSarvam(events: SttEvents): Promise<SttStream> {
     });
 }
 
-function chain(): Provider[] {
+function providers(): EarProvider[] {
   const deepgram = { name: "Deepgram", key: config.deepgramKey, open: openDeepgram };
   const sarvam = { name: "Sarvam", key: config.sarvamKey, open: openSarvam };
   return (config.sttFirst === "sarvam" ? [sarvam, deepgram] : [deepgram, sarvam]).filter((p) => p.key);
 }
 
-/** Tries each provider in order, leaving out one that has just failed. */
-export async function openStt(events: SttEvents, skip?: string): Promise<SttStream & { provider: string }> {
+/** Tries each provider in order. One that has just failed goes last, but is still tried: it may be the only one. */
+export async function openStt(events: SttEvents, failed?: string, chain = providers()): Promise<SttStream & { provider: string }> {
   let lastError: unknown = new Error("No speech recognition key is configured");
-  for (const provider of chain().filter((p) => p.name !== skip)) {
+  for (const provider of [...chain.filter((p) => p.name !== failed), ...chain.filter((p) => p.name === failed)]) {
     try {
       return { ...(await provider.open(events)), provider: provider.name };
     } catch (error) {

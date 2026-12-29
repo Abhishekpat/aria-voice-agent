@@ -36,6 +36,8 @@ export interface CallDeps {
 
 const SILENCE_MS = 8000;
 const MAX_TOOL_ROUNDS = 4;
+/** Speech recognition may drop this many times in one call before Aria gives up. */
+const MAX_EAR_LOSSES = 3;
 /** If the customer starts again but no words follow, answer what there is after this long. */
 const RESUMED_MS = 4000;
 /** After an order ID, a finished reply is kept back until this long after the customer's turn. */
@@ -89,6 +91,7 @@ export class CallSession {
   private heldAnswer = "";
   private checkedIn = false;
   private modelFailures = 0;
+  private earLosses = 0;
   private ended = false;
   private silenceTimer: NodeJS.Timeout | undefined;
   private limitTimer: NodeJS.Timeout | undefined;
@@ -160,14 +163,14 @@ export class CallSession {
 
   /* ---------- Hearing ---------- */
 
-  private async connectStt(skip?: string): Promise<void> {
+  private async connectStt(failed?: string): Promise<void> {
     try {
       const stt = await this.deps.openStt({
         onSpeechStart: () => this.onSpeechStart(),
         onPartial: (text) => this.onPartial(text),
         onFinal: (text) => this.onFinal(text),
         onLost: (error) => void this.onSttLost(error),
-      }, skip);
+      }, failed);
       if (this.ended) stt.close();
       else this.stt = stt;
     } catch (error) {
@@ -180,7 +183,10 @@ export class CallSession {
     this.stt = null;
     if (this.ended) return;
     console.warn(`[call ${this.id}]`, error.message);
-    this.deps.send({ type: "notice", message: "Speech recognition dropped. Switching to the backup." });
+    if (++this.earLosses > MAX_EAR_LOSSES) {
+      return this.fail("PROVIDER_DOWN", "Speech recognition keeps dropping. Please start a new call in a minute.", error);
+    }
+    this.deps.send({ type: "notice", message: "Speech recognition dropped for a moment. Reconnecting now." });
     await this.connectStt(failed);
   }
 

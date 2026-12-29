@@ -295,3 +295,15 @@ test("the saved call is the finished one", async () => {
   assert.equal(call.store.saved.at(-1)!.transcript.length, 3);
   assert.equal(call.store.saved.at(-1)!.endReason, "CUSTOMER");
 });
+
+test("the call goes on when speech recognition drops, but not for ever", async () => {
+  const call = await startCall([says("Within 7 days.")]);
+  await call.loseEar();
+  await call.hear("what is the return window?");
+  await call.plays();
+  assert.equal(call.lines().at(-1), "aria: Within 7 days.");
+  for (let i = 0; i < 3; i++) await call.loseEar();
+  await sleep(20);
+  assert.ok(call.sent.some((m) => m.type === "error" && m.code === "PROVIDER_DOWN"));
+  assert.equal(call.ended(), "CALL-0001", "the call is still saved");
+});
