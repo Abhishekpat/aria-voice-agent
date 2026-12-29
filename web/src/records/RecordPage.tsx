@@ -39,12 +39,18 @@ function Record({ call, gaveUp, onRetry }: { call: CallDetail; gaveUp: boolean; 
     <div className="record">
       <div className="record-strip">
         {strip.data
-          ? <FullStrip strip={strip.data} atMs={atMs} onSeek={seek} />
+          ? (
+            <>
+              <span className="lane lane-customer" aria-hidden="true">Customer</span>
+              <FullStrip strip={strip.data} atMs={atMs} onSeek={seek} />
+              <span className="lane lane-aria" aria-hidden="true">Aria</span>
+            </>
+          )
           : <p>{strip.error ?? "No voice strip was saved for this call."}</p>}
       </div>
       <CallFacts call={call} />
       <section className="record-talk" aria-label="Transcript">
-        <div className="talk-head" aria-hidden="true"><span>Time</span><span>Said</span><span>What Aria did</span></div>
+        <h2>What was said</h2>
         {call.transcript.length === 0
           ? <p className="page-note">Nothing was said on this call.</p>
           : (

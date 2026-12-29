@@ -2,6 +2,7 @@ import type { CallListItem } from "../../../server/protocol.ts";
 import { getCalls } from "../lib/api.ts";
 import { useLoad } from "../lib/useLoad.ts";
 import { outcome } from "../lib/words.ts";
+import { Grade } from "./Grade.tsx";
 import { MarkedCall } from "./MarkedCall.tsx";
 
 /** Calls that need attention first. Calls without a score go last. */
@@ -30,7 +31,7 @@ export function QualityPage({ selected }: { selected: string | null }) {
             <li key={call.id}>
               <a href={`#/quality/${call.id}`} aria-current={call.id === openId || undefined}>
                 <span><b>{call.id}</b><span>{call.record ? outcome(call.record) : ""}</span></span>
-                {call.quality?.score != null ? <strong>{call.quality.score}</strong> : <span>No score</span>}
+                <Grade score={call.quality?.score} />
               </a>
             </li>
           ))}

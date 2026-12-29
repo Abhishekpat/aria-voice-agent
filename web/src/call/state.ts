@@ -2,7 +2,7 @@
 import type { CallStatus } from "../../../server/protocol.ts";
 import type { Handoff, ToolEvent, TranscriptLine, VoiceSettings } from "../../../server/domain/types.ts";
 import type { Problem } from "../lib/problems.ts";
-import type { StripSource } from "../strip/LiveStrip.tsx";
+import type { Voices } from "../audio/voices.ts";
 import type { CallEvent, Phase } from "./session.ts";
 
 export interface CallState {
@@ -15,7 +15,7 @@ export interface CallState {
   partial: string;
   events: ToolEvent[];
   handoff: Handoff | null;
-  strip: StripSource | null;
+  voices: Voices | null;
   /** Settings the server last confirmed, and the ones we last sent. Different means "on their way". */
   applied: { settings: VoiceSettings; before: VoiceSettings; atMs: number } | null;
   confirmed: VoiceSettings | null;
@@ -26,7 +26,7 @@ export interface CallState {
 
 export const IDLE: CallState = {
   phase: "idle", callId: null, startedAt: null, status: "listening", lines: [], partial: "", events: [],
-  handoff: null, strip: null, applied: null, confirmed: null, sent: null, problem: null, notice: null,
+  handoff: null, voices: null, applied: null, confirmed: null, sent: null, problem: null, notice: null,
 };
 
 export type CallAction = CallEvent | { type: "dismiss" };
@@ -38,7 +38,7 @@ export function callReducer(state: CallState, action: CallAction): CallState {
       return action.phase === "asking" ? { ...IDLE, phase: "asking" } : { ...state, phase: action.phase };
     case "live":
       return {
-        ...state, callId: action.callId, startedAt: action.startedAt, strip: action.strip,
+        ...state, callId: action.callId, startedAt: action.startedAt, voices: action.voices,
         confirmed: action.settings, sent: action.settings,
       };
     case "status":
@@ -69,7 +69,7 @@ export function callReducer(state: CallState, action: CallAction): CallState {
     case "dismiss":
       return { ...state, problem: null, notice: null };
     case "closed":
-      return { ...state, strip: null, partial: "" };
+      return { ...state, voices: null, partial: "" };
     default:
       return state; // the session handles the rest itself
   }

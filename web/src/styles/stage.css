@@ -1,0 +1,58 @@
+/* Aria's stage: the drop, and the few words that sit on it. */
+
+.stage { position: relative; flex: 1 1 100%; min-height: 0; overflow: hidden; border-radius: 32px; background: #b9d9e6; transition: background .5s, flex-basis .7s cubic-bezier(.2, .8, .2, 1); }
+.stage-listening { background: #bee2d3; }
+.stage-thinking { background: #f3d4cf; }
+.stage-speaking { background: #b8cdf1; }
+.drop { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+
+/* For computers that cannot run the shader. */
+.drop-still { position: absolute; left: 50%; top: 28%; width: min(44%, 36vh); aspect-ratio: 1; translate: -50% -50%; border-radius: 52% 48% 50% 50% / 55% 52% 48% 45%; background: radial-gradient(circle at 32% 26%, #fff8 0 7%, #0000 8%), radial-gradient(circle at 60% 78%, #ffd34d, #f08a12 45%, #a65406 92%); box-shadow: 0 60px 50px -40px #c97a1480; }
+[data-call="true"] .drop-still { left: 25%; top: 46%; width: min(28%, 180px); }
+
+.ready { position: absolute; inset: auto 0 0; display: flex; flex-direction: column; align-items: center; padding: 0 24px clamp(18px, 3.4vh, 34px); text-align: center; }
+.ready-about { font: 500 21px/30px var(--say); max-width: 24em; text-wrap: balance; }
+.ready-note { margin-top: 10px; font-size: 15px; line-height: 20px; color: #2c4f5b; }
+.ready-say { margin-top: clamp(12px, 2.6vh, 26px); padding-top: clamp(12px, 2.2vh, 20px); border-top: 1px solid #12303a26; width: min(100%, 560px); font: 500 18px/27px var(--say); min-height: 5em; animation: rise .4s; text-wrap: balance; }
+.ready-say b { font-weight: 500; }
+.ready-say > span { display: block; font: 400 15px/20px "Hind", sans-serif; color: #2c4f5b; margin-bottom: 4px; }
+
+.call-button { display: inline-flex; align-items: center; gap: 12px; height: 64px; padding: 0 34px 0 28px; border-radius: 32px; background: var(--ink); color: #fff; font: 600 20px/1 var(--say); transition: transform .2s cubic-bezier(.2, .8, .2, 1), background .2s; }
+.ready .call-button { margin-top: clamp(12px, 2.4vh, 22px); }
+.call-button:hover:enabled { transform: scale(1.035); background: #1d4756; }
+.call-button:active:enabled { transform: scale(.98); }
+.call-button:disabled { background: #12303a8c; }
+.handset { width: 24px; height: 24px; }
+.call-end { height: 52px; padding: 0 26px 0 20px; font-size: 18px; background: var(--fault); }
+.call-end:hover:enabled { background: #8f1d17; }
+.call-end .handset { rotate: 135deg; }
+
+.incall { position: absolute; inset: 0 0 0 47%; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 14px; padding-right: 24px; }
+.incall-word { font: 700 clamp(44px, 5vw, 68px)/1.05 var(--say); letter-spacing: -0.03em; animation: rise .35s cubic-bezier(.2, .8, .2, 1); }
+.incall-hint { margin-top: 4px; font-size: 17px; color: #234753; }
+.incall-facts { display: flex; gap: 28px; }
+.incall-facts dt { font-size: 14px; line-height: 18px; color: #2c4f5b; }
+.incall-facts dd { font: 600 24px/30px var(--say); font-feature-settings: "tnum"; }
+
+@keyframes rise { from { opacity: 0; transform: translateY(10px); } }
+
+@media (max-height: 760px) and (min-width: 1000px) {
+  .ready-about { font-size: 18px; line-height: 25px; }
+  .ready .call-button { height: 54px; margin-top: 10px; }
+  .ready-note { margin-top: 6px; }
+  .ready-say { margin-top: 10px; padding-top: 9px; font-size: 16px; line-height: 23px; min-height: 0; }
+  .incall { gap: 9px; }
+  .incall-word { font-size: 48px; }
+  .call-end { height: 46px; }
+}
+
+@media (max-width: 999px) {
+  .stage { border-radius: 24px; }
+  [data-call="true"] .drop-still { left: 50%; top: 25%; width: 34%; }
+  .incall { inset: auto 0 0; align-items: center; text-align: center; gap: 8px; padding: 0 16px 16px; }
+  .incall-word { font-size: 38px; }
+  .incall-hint { font-size: 15px; margin: 0; }
+  .incall-facts dd { font-size: 18px; line-height: 22px; }
+  .ready-about { font-size: 18px; line-height: 26px; }
+  .ready-say { font-size: 16px; line-height: 24px; }
+}

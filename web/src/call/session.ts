@@ -4,12 +4,12 @@ import type { ClientMessage, ServerMessage } from "../../../server/protocol.ts";
 import type { VoiceSettings } from "../../../server/domain/types.ts";
 import { openMicrophone, type Microphone } from "../audio/microphone.ts";
 import { Speaker } from "../audio/speaker.ts";
+import type { Voices } from "../audio/voices.ts";
 import { clock } from "../lib/format.ts";
 import {
   CONNECT_FAILED, CONNECT_TIMEOUT, droppedAt, END_NOT_CONFIRMED, MIC_UNPLUGGED, microphoneProblem, NOT_SECURE,
   serverProblem, type Problem,
 } from "../lib/problems.ts";
-import type { Gap, StripSource } from "../strip/LiveStrip.tsx";
 import { StripRecorder } from "../strip/recorder.ts";
 
 const CONNECT_TIMEOUT_MS = 10_000;
@@ -21,7 +21,7 @@ export type Phase = "idle" | "asking" | "connecting" | "live" | "ending";
 export type CallEvent =
   | ServerMessage
   | { type: "phase"; phase: Phase }
-  | { type: "live"; callId: string; startedAt: number; strip: StripSource; settings: VoiceSettings }
+  | { type: "live"; callId: string; startedAt: number; voices: Voices; settings: VoiceSettings }
   | { type: "settings_sent"; settings: VoiceSettings }
   | { type: "problem"; problem: Problem }
   /** The last event of every call, however it ended. */
@@ -39,12 +39,6 @@ export class CallSession {
   private recorder: StripRecorder | null = null;
   private timeout: number | undefined;
   private startedAt = 0;
-
-  // To mark each response time on the strip we need when the reply became audible (known here)
-  // and how long it took (measured by the server, arrives with the transcript line).
-  private readonly gaps: Gap[] = [];
-  private readonly lineOfReply = new Map<number, number>();
-  private readonly audibleAt = new Map<number, number>();
 
   constructor(settings: VoiceSettings, emit: (event: CallEvent) => void) {
     this.settings = settings;
@@ -95,7 +89,6 @@ export class CallSession {
         this.goLive(message.callId, message.sampleRate);
         return;
       case "reply_start":
-        this.lineOfReply.set(message.replyId, message.n);
         this.speaker?.startReply(message.replyId);
         break;
       case "reply_end":
@@ -106,9 +99,6 @@ export class CallSession {
         break;
       case "interrupt":
         this.speaker?.interrupt(message.replyId);
-        break;
-      case "line":
-        this.markGap(message.line.n, message.line.latencyMs);
         break;
       case "error":
         return this.serverFailed(serverProblem(message.code, message.message));
@@ -123,29 +113,14 @@ export class CallSession {
     if (!this.microphone) return;
     window.clearTimeout(this.timeout);
     this.speaker = new Speaker(sampleRate, {
-      onStarted: (replyId) => {
-        const line = this.lineOfReply.get(replyId);
-        if (line !== undefined) this.audibleAt.set(line, performance.now());
-        this.send({ type: "playback_started", replyId });
-      },
+      onStarted: (replyId) => this.send({ type: "playback_started", replyId }),
       onEnded: (replyId, playedMs) => this.send({ type: "playback_ended", replyId, playedMs }),
     });
     this.startedAt = Date.now();
-    const customer = this.microphone.analyser;
-    const aria = this.speaker.analyser;
-    this.recorder = new StripRecorder(customer, aria);
+    const voices = { customer: this.microphone.analyser, aria: this.speaker.analyser };
+    this.recorder = new StripRecorder(voices.customer, voices.aria);
     this.setPhase("live");
-    this.emit({
-      type: "live", callId, startedAt: this.startedAt, settings: this.settings,
-      strip: { customer, aria, gaps: this.gaps },
-    });
-  }
-
-  private markGap(line: number, latencyMs: number | undefined): void {
-    const endsAt = this.audibleAt.get(line);
-    if (latencyMs === undefined || endsAt === undefined) return;
-    this.audibleAt.delete(line); // the same line is sent again as it grows
-    this.gaps.push({ endsAt, lengthMs: latencyMs });
+    this.emit({ type: "live", callId, startedAt: this.startedAt, settings: this.settings, voices });
   }
 
   updateSettings(settings: VoiceSettings): void {

@@ -4,7 +4,9 @@ import { getCalls } from "../lib/api.ts";
 import { callLength, dateTime } from "../lib/format.ts";
 import { useLoad } from "../lib/useLoad.ts";
 import { endReason, outcome } from "../lib/words.ts";
+import { Product } from "../call/Product.tsx";
 import { MiniStrip } from "../strip/MiniStrip.tsx";
+import { Grade } from "./Grade.tsx";
 import { isBeingWritten } from "./useCallRecord.ts";
 
 /** Every call, newest first. */
@@ -33,7 +35,7 @@ export function HistoryPage() {
         <table className="calls">
           <thead>
             <tr>
-              <th>Call</th><th>When</th><th>Voices</th><th>What happened</th><th>Order</th><th>Outcome</th><th>Length</th><th>Score</th>
+              <th>Order</th><th>Call</th><th>What happened</th><th>Who spoke when</th><th>Length</th><th className="cell-score">Score</th>
             </tr>
           </thead>
           <tbody>{calls.map((call) => <CallRow key={call.id} call={call} />)}</tbody>
@@ -49,14 +51,15 @@ function CallRow({ call }: { call: CallListItem }) {
     ?? (isBeingWritten(call) ? "Writing the summary." : call.endedAt ? "No summary was written." : "Still running.");
   return (
     <tr>
-      <td className="cell-id"><a href={`#/history/${call.id}`}>{call.id}</a></td>
-      <td className="cell-when">{dateTime(call.startedAt)}</td>
-      <td className="cell-strip"><MiniStrip overview={call.overview} /></td>
-      <td className="cell-about"><span>{summary}</span></td>
-      <td className="cell-order">{record?.order_id ?? "None"}</td>
-      <td className="cell-outcome">{record ? outcome(record) : endReason(call.endReason)}</td>
+      <td className="cell-order"><Product orderId={record?.order_id ?? null} /></td>
+      <td className="cell-id"><a href={`#/history/${call.id}`}>{call.id}</a>{dateTime(call.startedAt)}</td>
+      <td className="cell-about">
+        <span>{summary}</span>
+        <small>{[record?.order_id, record ? outcome(record) : endReason(call.endReason)].filter(Boolean).join(", ")}</small>
+      </td>
+      <td className="cell-strip">{call.overview && <MiniStrip overview={call.overview} />}</td>
       <td className="cell-length">{callLength(call.startedAt, call.endedAt) ?? "Running"}</td>
-      <td className="cell-score">{quality?.score ?? <span>No score</span>}</td>
+      <td className="cell-score"><Grade score={quality?.score} /></td>
     </tr>
   );
 }

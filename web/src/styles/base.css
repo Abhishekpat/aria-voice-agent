@@ -1,114 +1,95 @@
 /* Colours, type, and the parts every page shares.
-   The look is an unfolded skincare carton: flat printed panels that touch,
-   dashed fold lines between them, no shadows, no rounded corners. */
+   One rule holds the design together: the page is quiet white, and only Aria's stage has colour.
+   Amber means Aria and blue means the customer, everywhere. */
 
 :root {
-  --ink: #16191b;
-  --face: #ffffff;      /* the printed side: transcript, chosen options */
-  --board: #efcfca;     /* calamine pink: side panels */
-  --muted: #5b4f4f;
-  --hairline: #a98783;  /* decoration only, too faint for borders that matter */
+  --ink: #12303a;
+  --soft: #506a73;      /* secondary text */
+  --line: #dde6e8;
+  --wash: #eff4f5;      /* tracks, fields and quiet fills */
+  --paper: #ffffff;
 
-  --customer: #1c3f9e;  /* also Listening */
-  --thinking: #f2b211;  /* a fill only. Never text, never anything but Thinking */
-  --aria: #17603a;      /* also Speaking, and Start call */
-  --fault: #af151b;     /* End call, errors and lost marks only */
+  --aria: #a35200;      /* amber dark enough to read */
+  --amber: #ee9420;     /* amber as a fill */
+  --customer: #1f6088;
+  --good: #1c7048;
+  --fault: #b3261e;
 
-  --left: 288px;
-  --right: 344px;
-  --band: 200px;
-  --pad: 20px;
-  --fold: 1px dashed var(--ink);
+  --say: "Laila", serif;    /* anything spoken, and headings */
+  --round: 14px;
 }
 
 *, *::before, *::after { box-sizing: border-box; }
 * { margin: 0; }
+::-webkit-scrollbar { width: 12px; height: 12px; }
+::-webkit-scrollbar-thumb { border: 4px solid #0000; border-radius: 6px; background: #b9c8cc content-box; }
+::-webkit-scrollbar-thumb:hover { background-color: #8aa1a8; }
 
-body {
-  font: 450 16px/24px "Anek Latin Variable", "Anek Devanagari Variable", sans-serif;
-  color: var(--ink);
-  background: var(--board);
-  -webkit-text-size-adjust: 100%;
-}
+body { font: 400 16px/24px "Hind", sans-serif; color: var(--ink); background: var(--paper); -webkit-text-size-adjust: 100%; }
 ul, ol { list-style: none; padding: 0; }
 a { color: inherit; text-underline-offset: 3px; }
-button, input, textarea { font: inherit; color: inherit; border-radius: 0; }
-button { background: none; border: 0; padding: 0; cursor: pointer; }
+b, strong { font-weight: 600; }
+.whole { white-space: nowrap; }
+button, input, textarea { font: inherit; color: inherit; }
+button { background: none; border: 0; padding: 0; cursor: pointer; text-align: inherit; }
 button:disabled { cursor: not-allowed; }
 fieldset { border: 0; padding: 0; min-width: 0; }
 legend { padding: 0; }
-h1, h2, h3 { font-size: 18px; line-height: 24px; font-weight: 700; font-stretch: 108%; }
+h1, h2, h3 { font: 600 20px/28px var(--say); letter-spacing: -0.01em; }
 
-/* Two rings, one light and one dark, so focus shows on every colour. */
-:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; box-shadow: 0 0 0 2px var(--face); }
-main:focus-visible { outline: none; box-shadow: none; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 6px; }
+main:focus-visible { outline: none; }
 
 .for-screen-readers {
   position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
 }
 
-/* Dot-matrix numbers, like the batch code stamped on a carton. Unreadable below 36px. */
-.stamp {
-  font-family: "Handjet Variable", monospace;
-  font-variation-settings: "ELSH" 8;
-  font-weight: 500;
-  font-size: 36px; line-height: 40px;
-}
+.button { height: 40px; padding: 0 18px; border-radius: 20px; background: var(--ink); color: var(--paper); font-weight: 500; transition: background .15s; }
+.button:hover:enabled { background: #1d4756; }
+.button:disabled { background: var(--wash); color: var(--soft); }
+.text-button { font-size: 15px; line-height: 20px; color: var(--soft); text-decoration: underline; text-decoration-color: #b9c8cc; text-underline-offset: 4px; }
+.text-button:hover:enabled { color: var(--ink); text-decoration-color: currentColor; }
+.text-button:disabled { opacity: .55; text-decoration: none; }
 
-.button {
-  border: 1px solid var(--ink); background: var(--face);
-  height: 38px; padding: 0 14px; font-weight: 600;
-}
-.text-button { font-size: 15px; line-height: 20px; text-decoration: underline; text-underline-offset: 3px; }
-.button:hover:enabled, .text-button:hover:enabled, a:hover { text-decoration: underline 2px; }
-.button:active:enabled, .text-button:active:enabled { transform: translateY(1px); }
-.button:disabled { border-style: dashed; color: var(--muted); }
-.text-button:disabled { color: var(--muted); text-decoration: none; }
-
-.panel-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 12px var(--pad) 0; }
-.panel-note { padding: 0 var(--pad) 8px; font-size: 15px; line-height: 20px; color: var(--muted); }
-.page-note { padding: 24px var(--pad); color: var(--muted); }
-.inline-error { padding: 12px var(--pad); color: var(--fault); background: var(--face); border-block: 1px solid var(--fault); }
+.panel-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.panel-note { font-size: 15px; line-height: 20px; color: var(--soft); }
+.page-note { padding: 32px; color: var(--soft); }
+.inline-error { margin: 12px 0; padding: 12px 16px; border-radius: var(--round); color: var(--fault); background: #fdf0ee; }
 .inline-error .text-button, .inline-error a { color: var(--ink); margin-right: 12px; }
+
+.product { display: grid; place-items: center; flex: none; width: 60px; height: 72px; border-radius: 12px; background: var(--wash); }
+.product svg { width: 46px; height: 52px; }
 
 /* ---------- Header and messages ---------- */
 
 .shell { height: 100dvh; display: flex; flex-direction: column; }
 .shell > main { flex: 1; min-height: 0; overflow: auto; }
 
-.top { flex: none; height: 52px; display: flex; background: var(--face); border-bottom: 1px solid var(--ink); }
-.wordmark {
-  width: var(--left); padding: 0 var(--pad); display: flex; align-items: center;
-  font-size: 23px; line-height: 28px; font-weight: 800; font-stretch: 125%; letter-spacing: -0.01em;
-  text-decoration: none; white-space: nowrap;
-}
-.top nav { display: flex; }
-.top nav a { display: flex; align-items: center; gap: 8px; padding: 0 var(--pad); font-weight: 550; text-decoration: none; white-space: nowrap; }
-.top nav a:hover { text-decoration: underline 2px; }
-.top nav a[aria-current] { background: var(--ink); color: var(--face); }
-.top a:focus-visible { outline-offset: -4px; box-shadow: inset 0 0 0 2px var(--face); }
-.nav-timer { font-feature-settings: "tnum"; font-weight: 700; }
-.top-note { margin-left: auto; align-self: center; padding: 0 var(--pad); font-size: 15px; color: var(--muted); }
+.top { flex: none; height: 64px; display: flex; align-items: center; gap: 36px; padding: 0 28px; }
+.wordmark { display: flex; align-items: center; gap: 9px; font: 700 23px/28px var(--say); letter-spacing: -0.02em; text-decoration: none; white-space: nowrap; }
+.wordmark svg { width: 17px; height: 24px; }
+.top nav { display: flex; gap: 28px; }
+.top nav a { position: relative; display: flex; align-items: center; gap: 8px; height: 44px; font-weight: 500; color: var(--soft); text-decoration: none; white-space: nowrap; transition: color .15s; }
+.top nav a:hover, .top nav a[aria-current] { color: var(--ink); }
+.top nav a[aria-current]::after { content: ""; position: absolute; inset: auto 0 5px; height: 3px; border-radius: 2px; background: var(--amber); }
+.nav-timer { padding: 1px 8px; border-radius: 10px; background: var(--amber); color: var(--ink); font-size: 14px; line-height: 20px; font-feature-settings: "tnum"; }
+.top-note { margin-left: auto; font-size: 15px; color: var(--soft); }
 
-.banner { flex: none; display: flex; align-items: baseline; gap: 6px 20px; padding: 10px var(--pad); border-bottom: 1px solid var(--ink); }
+.banner { flex: none; display: flex; align-items: baseline; gap: 6px 20px; margin: 0 28px 12px; padding: 12px 20px; border-radius: var(--round); }
 .banner p { flex: 1; }
-.banner-problem { background: var(--fault); color: var(--face); }
-.banner-note { background: var(--face); }
+.banner-problem { background: var(--fault); color: var(--paper); }
+.banner-problem .text-button { color: inherit; }
+.banner-note { background: #fdf1dd; }
 .banner a { white-space: nowrap; }
 
-@media (max-width: 1365px) { :root { --left: 264px; --right: 324px; } }
-@media (max-height: 820px) { :root { --band: 152px; } }
-
 @media (max-width: 999px) {
-  :root { --pad: 16px; }
-  .top { height: auto; flex-wrap: wrap; }
+  .top { height: auto; flex-wrap: wrap; gap: 0 24px; padding: 8px 16px 0; }
   .top-note { display: none; }
-  .wordmark { width: 100%; height: 42px; font-size: 20px; }
-  .top nav { width: 100%; border-top: 1px solid var(--ink); }
-  .top nav a { flex: 1; justify-content: center; height: 44px; padding: 0 8px; }
-  .banner { flex-wrap: wrap; }
+  .top nav { gap: 20px; margin-left: auto; }
+  .top nav a { font-size: 15px; }
+  .banner { flex-wrap: wrap; margin: 4px 12px 10px; }
   .banner p { flex-basis: 100%; }
 }
+@media (max-width: 480px) { .wordmark { width: 100%; } .top nav { margin: 0; } }
 
-/* Chrome's default scrollbars are wide grey blocks. These are thin ink on the panel's own colour. */
-* { scrollbar-width: thin; scrollbar-color: var(--ink) transparent; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }

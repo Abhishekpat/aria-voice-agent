@@ -4,7 +4,7 @@ import { clock, languageOf, seconds } from "../lib/format.ts";
 
 interface Props {
   line: TranscriptLine;
-  /** The right-hand column: tool activity, or marks lost on the Quality page. */
+  /** Under the line: tool activity, or marks lost on the Quality page. */
   aside?: ReactNode;
   /** The text with words underlined. Without it the plain text is shown. */
   children?: ReactNode;
@@ -24,8 +24,8 @@ export function TranscriptRow({ line, aside, children, current }: Props) {
           {line.interrupted && <span className="row-cut">interrupted here</span>}
         </div>
         <p lang={languageOf(line.text)}>{children ?? line.text}</p>
+        {aside}
       </div>
-      <div className="row-aside">{aside}</div>
     </li>
   );
 }

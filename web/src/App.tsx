@@ -19,7 +19,7 @@ export function App() {
   if (config.data) return <Console config={config.data} />;
   return (
     <div className="shell">
-      <header className="top"><span className="wordmark">Aura Skincare</span></header>
+      <header className="top"><Wordmark /></header>
       {config.error
         ? <Banner kind="problem" title={config.error} action={<button className="text-button" onClick={config.reload}>Try again</button>} />
         : <p className="page-note" role="status">Connecting to the server.</p>}
@@ -28,6 +28,13 @@ export function App() {
 }
 
 const TITLES: Record<Route["page"], string> = { call: "Live call", history: "Call history", quality: "Quality" };
+
+const Wordmark = () => (
+  <a className="wordmark" href="#/call">
+    <svg viewBox="0 0 17 24" aria-hidden="true"><path d="M8.5 0C10 6 17 10 17 16a8.5 8 0 0 1-17 0C0 10 7 6 8.5 0z" fill="#ee9420" /><path d="M4 15c0 3 1.5 4.5 3.5 5" stroke="#fff" strokeWidth="1.8" strokeLinecap="round" fill="none" /></svg>
+    Aura Skincare
+  </a>
+);
 
 /** The three pages. The call, the orders and the settings live here so they survive moving between pages. */
 function Console({ config }: { config: AppConfig }) {
@@ -55,7 +62,7 @@ function Console({ config }: { config: AppConfig }) {
   return (
     <div className="shell">
       <header className="top">
-        <a className="wordmark" href="#/call">Aura Skincare</a>
+        <Wordmark />
         <nav aria-label="Pages">
           {(["call", "history", "quality"] as const).map((page) => (
             <a key={page} href={`#/${page}`} aria-current={route.page === page ? "page" : undefined}>

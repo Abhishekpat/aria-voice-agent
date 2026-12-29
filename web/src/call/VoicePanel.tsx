@@ -1,5 +1,6 @@
+import type { CSSProperties } from "react";
 import type { AppConfig } from "../../../server/protocol.ts";
-import type { LanguageSetting, ReplyLength, Tone } from "../../../server/domain/types.ts";
+import type { Tone } from "../../../server/domain/types.ts";
 import { clock, speedLabel } from "../lib/format.ts";
 import {
   describeChange, LANGUAGES, MAX_INSTRUCTIONS, REPLY_LENGTHS, roundSpeed, sameSettings, SPEED, TONES,
@@ -11,16 +12,12 @@ import { VoicePicker } from "./VoicePicker.tsx";
 
 const TYPING_PAUSE_MS = 250;
 
-// The same apology in each tone, so the choice explains itself.
+// The same news in each tone, so the choice explains itself.
 const TONE_EXAMPLES: Record<Tone, string> = {
-  Friendly: "Oh no, let me fix that!",
-  Formal: "I apologise for the delay.",
-  Empathetic: "That must be frustrating.",
+  Friendly: "Good news, it's already on its way!",
+  Formal: "Certainly. Your order is out for delivery.",
+  Empathetic: "I know waiting is stressful. It's on its way.",
 };
-const LANGUAGE_NAMES: Record<LanguageSetting, string> = {
-  Auto: "Auto-detect", English: "English", Hindi: "Hindi", Hinglish: "Hinglish",
-};
-const LENGTH_NAMES: Record<ReplyLength, string> = { Short: "Short", Detailed: "Detailed" };
 
 interface Props {
   config: AppConfig;
@@ -31,46 +28,40 @@ interface Props {
 /** The manager's control panel. Everything here can change while a call is running. */
 export function VoicePanel({ config, control, call }: Props) {
   const { settings, change } = control;
-  const ticks = Math.round((SPEED.max - SPEED.min) / SPEED.step) + 1;
+  const filled = `${((settings.speed - SPEED.min) / (SPEED.max - SPEED.min)) * 100}%`;
 
   return (
     <section className="voice" aria-label="Voice control panel">
       <div className="panel-head">
-        <h2>Aria's voice</h2>
-        <button className="text-button" onClick={() => change(config.defaults)}>Reset to default</button>
+        <h2>How Aria speaks</h2>
+        <button className="text-button" onClick={() => change(config.defaults)}>Reset</button>
       </div>
       <p className="panel-note" role="status">{statusText(call, config)}</p>
 
       <div className="field">
         <label htmlFor="speed" className="field-name">Speaking speed <output className="speed-value">{speedLabel(settings.speed)}</output></label>
         <input
-          id="speed" className="fader" type="range" min={SPEED.min} max={SPEED.max} step={SPEED.step}
+          id="speed" className="fader" style={{ "--filled": filled } as CSSProperties} type="range" min={SPEED.min} max={SPEED.max} step={SPEED.step}
           value={settings.speed} aria-valuetext={`${speedLabel(settings.speed)} of normal speed`}
           onChange={(event) => change({ speed: roundSpeed(Number(event.target.value)) }, TYPING_PAUSE_MS)}
         />
-        <div className="fader-ticks" aria-hidden="true">
-          {Array.from({ length: ticks }, (_, i) => <i key={i} />)}
-        </div>
-        <div className="fader-scale" aria-hidden="true"><span>0.7 slow</span><span>1.0</span><span>1.3 fast</span></div>
+        <div className="fader-scale" aria-hidden="true"><span>0.7 slower</span><span>1.3 faster</span></div>
       </div>
 
-      <Choice
-        name="tone" label="Tone" options={TONES} value={settings.tone} look="list"
-        describe={(tone) => ({ title: tone, detail: TONE_EXAMPLES[tone] })}
-        onChange={(tone) => change({ tone })}
-      />
+      <div>
+        <Choice name="tone" label="Tone" options={TONES} value={settings.tone} onChange={(tone) => change({ tone })} />
+        <p className="tone-example" key={settings.tone}>{TONE_EXAMPLES[settings.tone]}</p>
+      </div>
       <VoicePicker
         voices={config.voices} value={settings.voice} speed={settings.speed} callRunning={call.phase !== "idle"}
         onChange={(voice) => change({ voice })}
       />
       <Choice
-        name="language" label="Language" options={LANGUAGES} value={settings.language} look="cells"
-        describe={(language) => ({ title: LANGUAGE_NAMES[language] })}
+        name="language" label="Language" options={LANGUAGES} value={settings.language}
         onChange={(language) => change({ language })}
       />
       <Choice
-        name="reply-length" label="Reply length" options={REPLY_LENGTHS} value={settings.replyLength} look="cells" inline
-        describe={(length) => ({ title: LENGTH_NAMES[length] })}
+        name="reply-length" label="Reply length" options={REPLY_LENGTHS} value={settings.replyLength}
         onChange={(replyLength) => change({ replyLength })}
       />
 
@@ -90,7 +81,7 @@ export function VoicePanel({ config, control, call }: Props) {
 
 /** Tells the manager whether a change has reached Aria yet. */
 function statusText(call: CallState, config: AppConfig): string {
-  if (call.phase !== "live") return "Saved. You can also change these mid-call.";
+  if (call.phase !== "live") return "You can change these mid-call too.";
   if (call.sent && call.confirmed && !sameSettings(call.sent, call.confirmed)) return "Sending the change.";
   if (!call.applied) return "Changes apply from Aria's next reply.";
   const what = describeChange(call.applied.before, call.applied.settings, config.voices) || "Settings";

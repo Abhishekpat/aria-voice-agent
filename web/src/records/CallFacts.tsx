@@ -1,8 +1,9 @@
 import type { CallDetail } from "../../../server/protocol.ts";
 import { callLength, dateTime, seconds, speedLabel } from "../lib/format.ts";
+import { Grade } from "./Grade.tsx";
 import { endReason, INTENTS, outcome, SENTIMENTS } from "../lib/words.ts";
 
-/** The particulars of a call, listed like the side panel of a carton. */
+/** The facts of one call. */
 export function CallFacts({ call }: { call: CallDetail }) {
   const { record, quality } = call;
   const waits = call.transcript.flatMap((line) => line.latencyMs ?? []);
@@ -29,12 +30,12 @@ export function CallFacts({ call }: { call: CallDetail }) {
   return (
     <aside className="facts">
       <a href="#/history">All calls</a>
-      <h1 className="stamp">{call.id}</h1>
+      <h1>{call.id}</h1>
       {record && <p className="facts-summary">{record.call_summary}</p>}
       <dl>{facts.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
       {quality && (
         <p className="facts-score">
-          <a href={`#/quality/${call.id}`}>{quality.score === null ? "No score. See why" : `Scored ${quality.score} out of 100. See marks`}</a>
+          <a href={`#/quality/${call.id}`}><Grade score={quality.score} /> See how it was marked</a>
         </p>
       )}
     </aside>

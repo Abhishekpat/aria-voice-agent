@@ -3,7 +3,7 @@
 // Two groups of ruled lines: customer above, Aria below. Silence is a hairline.
 // Voice swells the line, the way banknote engraving makes tone from line width.
 
-export const INK = { customer: "#1C3F9E", aria: "#17603A", text: "#16191B" } as const;
+export const INK = { customer: "#2a6f97", aria: "#e08a1e" } as const;
 
 export interface Lanes {
   lines: number;

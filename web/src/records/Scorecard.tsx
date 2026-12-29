@@ -1,4 +1,5 @@
 import type { QualityCheck, QualityReport } from "../../../server/domain/types.ts";
+import { gradeLevel } from "./Grade.tsx";
 import { JUDGES } from "../lib/words.ts";
 
 interface Props {
@@ -17,11 +18,14 @@ export function Scorecard({ report, gaveUp, scoring, message, onScoreAgain }: Pr
   const checks = report?.checks.toSorted((a, b) => ORDER[a.status] - ORDER[b.status] || b.marksLost - a.marksLost);
   return (
     <aside className="scorecard">
-      <div className="score">
-        {report && report.score !== null && <p><strong>{report.score}</strong> out of 100</p>}
-        {report && report.score === null && <p className="score-none">No score. There was nothing on this call to check.</p>}
-        {!report && <p className="score-none" role="status">{gaveUp ? "This call has no score yet. Press Score again." : "Scoring this call."}</p>}
-        {report?.critical && <p className="score-critical">A critical mistake limits this score, whatever else went well.</p>}
+      <div className="score" data-level={gradeLevel(report?.score)}>
+        <Bottle score={report?.score ?? 0} />
+        <div>
+          {report && report.score !== null && <p><strong>{report.score}</strong> out of 100</p>}
+          {report && report.score === null && <p>No score. There was nothing on this call to check.</p>}
+          {!report && <p role="status">{gaveUp ? "This call has no score yet. Press Score again." : "Scoring this call."}</p>}
+          {report?.critical && <p className="score-critical">A critical mistake limits this score, whatever else went well.</p>}
+        </div>
       </div>
       <div className="score-again">
         <button className="button" onClick={onScoreAgain} disabled={scoring}>{scoring ? "Reading the call again" : "Score again"}</button>
@@ -29,11 +33,28 @@ export function Scorecard({ report, gaveUp, scoring, message, onScoreAgain }: Pr
       </div>
       {checks && (
         <>
-          <h2>Marks lost, largest first</h2>
+          <h2>How it was marked</h2>
           <ul className="checks">{checks.map((check) => <CheckRow key={check.id} check={check} />)}</ul>
         </>
       )}
     </aside>
+  );
+}
+
+/** A serum bottle filled to the score. */
+function Bottle({ score }: { score: number }) {
+  const full = (score / 100) * 84;
+  return (
+    <svg viewBox="0 0 74 142" aria-hidden="true">
+      <clipPath id="glass"><path d="M27 46h20v7c13 4 20 11 20 24v49a12 12 0 0 1-12 12H19a12 12 0 0 1-12-12V77c0-13 7-20 20-24z" /></clipPath>
+      <path d="M31 8c0-10 12-10 12 0l2 24H29z" fill="#12303a" /><rect x="24" y="31" width="26" height="13" rx="3" fill="#fff" />
+      <g clipPath="url(#glass)">
+        <rect width="74" height="142" fill="#fff" fillOpacity=".75" />
+        <rect className="fill" x="0" y={138 - full} width="74" height={full} fill="#ee9420" />
+        <path d="M54 46h20v96H54z" fill="#a35200" fillOpacity=".16" />
+      </g>
+      <path d="M17 78v36" stroke="#fff" strokeOpacity=".85" strokeWidth="4" strokeLinecap="round" />
+    </svg>
   );
 }
 
