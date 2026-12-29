@@ -58,13 +58,13 @@ test("bad addresses get an error and nothing outside the web folder is served", 
   assert.equal(await status("/api/voices/simran_enhi_customer/preview"), 503);
 });
 
-test("a whole call over the real socket is saved with its record and score", async () => {
+/** A server of its own with a scripted ear, brain and mouth. Several of them share the database, like on the host. */
+async function scriptedServer(replies: string[]) {
   let ear!: SttEvents;
-  const replies = ["Shipping is free from ₹499.", "Take care, bye!"];
   const own = new CallServer(db, {
-    missingKeys: () => [],
+    missingKeys: () => [], deadMs: 1500, returnMs: 700,
     openStt: async (events) => { ear = events; return { provider: "Script", send() {}, close() {} }; },
-    async *chat() { yield { type: "text", text: replies.shift()! }; },
+    async *chat() { yield { type: "text", text: replies.shift() ?? "Okay." }; },
     createVoice: () => ({ prepare() {}, close() {}, speak: (_style, events) => ({
       say: () => events.onAudio(Buffer.alloc(4800)), finish: () => setTimeout(events.onDone, 0), cancel() {},
     }) }),
@@ -72,7 +72,92 @@ test("a whole call over the real socket is saved with its record and score", asy
   const web = createServer();
   own.attach(web);
   await new Promise<void>((resolve) => web.listen(0, "127.0.0.1", resolve));
-  const socket = new WebSocket(`ws://127.0.0.1:${(web.address() as AddressInfo).port}/ws`);
+  return { hear: (text: string) => ear.onFinal(text), close: () => web.close(), url: `ws://127.0.0.1:${(web.address() as AddressInfo).port}/ws` };
+}
+
+/** A browser that plays every reply at once. */
+function browser(url: string, hello: object) {
+  const socket = new WebSocket(url);
+  const heard: ServerMessage[] = [];
+  socket.on("open", () => socket.send(JSON.stringify(hello)));
+  socket.on("message", (data, isBinary) => {
+    if (isBinary) return;
+    const message = JSON.parse(String(data)) as ServerMessage;
+    heard.push(message);
+    if (message.type !== "reply_end") return;
+    socket.send(JSON.stringify({ type: "playback_started", replyId: message.replyId }));
+    socket.send(JSON.stringify({ type: "playback_ended", replyId: message.replyId, playedMs: 100 }));
+  });
+  const waitFor = async <T extends ServerMessage["type"]>(type: T): Promise<Extract<ServerMessage, { type: T }>> => {
+    for (let i = 0; i < 300; i++) {
+      const found = heard.find((m) => m.type === type);
+      if (found) return found as Extract<ServerMessage, { type: T }>;
+      await sleep(10);
+    }
+    throw new Error(`no ${type} message`);
+  };
+  return { socket, heard, waitFor };
+}
+
+const savedCall = async (id: string) => {
+  for (let i = 0; i < 300; i++) {
+    const call = await db.getCall(id);
+    if (call?.quality) return call;
+    await sleep(20);
+  }
+  throw new Error(`${id} was never finished`);
+};
+
+test("a call survives a dropped connection, even when the next one reaches another server", async () => {
+  const one = await scriptedServer(["Shipping is free from ₹499."]);
+  const two = await scriptedServer(["Within 7 days."]);
+  const before = browser(one.url, { type: "start", settings: {} });
+  const { callId, key } = await before.waitFor("ready");
+  await before.waitFor("reply_end");
+  one.hear("is shipping free");
+  await sleep(100);
+  before.socket.terminate(); // no goodbye, exactly like a cut line
+
+  const hello = { type: "resume", callId, key, settings: {}, end: false };
+  const thief = browser(two.url, { ...hello, key: "a guess" });
+  assert.equal((await thief.waitFor("error")).code, "CALL_OVER");
+  const after = browser(two.url, hello);
+  assert.equal((await after.waitFor("resumed")).lines.length, 3);
+  await sleep(1000); // longer than the first server waits before it gives up
+  assert.equal((await db.getCall(callId))?.endedAt, null, "the first server must not end a call that moved on");
+  after.socket.send(JSON.stringify({ type: "end" }));
+  await after.waitFor("call_ended");
+  const saved = await savedCall(callId);
+  assert.equal(saved.endReason, "CUSTOMER");
+  assert.match(saved.transcript.map((l) => l.text).join(" "), /free from ₹499.*the line dropped/);
+  one.close();
+  two.close();
+});
+
+test("a line that goes silent without closing is noticed, and End still works from a new connection", async () => {
+  const own = await scriptedServer([]);
+  const frozen = browser(own.url, { type: "start", settings: {} });
+  const { callId, key } = await frozen.waitFor("ready");
+  await frozen.waitFor("reply_end");
+  assert.ok(await frozen.waitFor("alive"), "the browser can tell a quiet line from a dead one");
+  frozen.socket.pause(); // reads nothing more, so it answers no pings
+  const again = browser(own.url, { type: "resume", callId, key, settings: {}, end: true });
+  await again.waitFor("call_ended");
+  assert.equal((await savedCall(callId)).endReason, "CUSTOMER");
+
+  const lost = browser(own.url, { type: "start", settings: {} });
+  const { callId: lostId } = await lost.waitFor("ready");
+  await lost.waitFor("reply_end");
+  lost.socket.pause();
+  assert.equal((await savedCall(lostId)).endReason, "DISCONNECTED", "nobody came back");
+  frozen.socket.terminate();
+  lost.socket.terminate();
+  own.close();
+});
+
+test("a whole call over the real socket is saved with its record and score", async () => {
+  const own = await scriptedServer(["Shipping is free from ₹499.", "Take care, bye!"]);
+  const socket = new WebSocket(own.url);
   const questions = ["mera order kab aayega, shipping free hai kya", "theek hai bas itna hi, thank you bye"];
   const callId = await new Promise<string>((resolve) => {
     socket.on("open", () => socket.send(JSON.stringify({ type: "start", settings: { speed: 1.2 } })));
@@ -84,7 +169,7 @@ test("a whole call over the real socket is saved with its record and score", asy
       socket.send(JSON.stringify({ type: "playback_started", replyId: message.replyId }));
       socket.send(JSON.stringify({ type: "playback_ended", replyId: message.replyId, playedMs: 100 }));
       const next = questions.shift();
-      if (next) setTimeout(() => ear.onFinal(next), 30);
+      if (next) setTimeout(() => own.hear(next), 30);
     });
   });
   let saved = await db.getCall(callId);
@@ -96,7 +181,7 @@ test("a whole call over the real socket is saved with its record and score", asy
   assert.equal(Object.keys(saved!.record!).join(), "call_id,customer_intent,order_id,customer_verified,resolution_status,tools_used,handed_off_to_human,language,customer_sentiment,voice_settings,call_summary");
   assert.equal(saved?.quality?.findings.length, 0);
   socket.close();
-  web.close();
+  own.close();
 });
 
 test("reset puts a cancelled order back", async () => {

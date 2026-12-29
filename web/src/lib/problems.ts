@@ -54,13 +54,19 @@ export const END_NOT_CONFIRMED: Problem = {
 };
 
 export const droppedAt = (at: string): Problem => ({
-  title: `The connection dropped at ${at}.`,
-  detail: "The conversation so far is still on the Live call page. Press Start call to begin again.",
+  title: `The connection dropped at ${at} and did not come back.`,
+  detail: "The conversation is saved and will be in Call history within a minute. Check your internet, then start a new call.",
 });
+
+export const CALL_OVER: Problem = {
+  title: "The call ended while the connection was down.",
+  detail: "Its record is in Call history. Start a new call to go on.",
+};
 
 const SERVER_ERRORS: Record<ErrorCode, Problem> = {
   NOT_CONFIGURED: { title: "The server has no API keys, so Aria cannot talk.", detail: "Add the missing keys to the server and restart it." },
   BUSY: { title: "Too many calls are running right now.", detail: "Wait a minute, then press Start call again." },
+  CALL_OVER,
   PROVIDER_DOWN: { title: "Aria lost a service she needs, and its backup failed too.", detail: "Wait a minute, then press Start call again." },
   BAD_MESSAGE: { title: "The server did not understand this page.", detail: "Reload the page, then press Start call again." },
   SERVER_ERROR: { title: "Something went wrong on the server.", detail: "Press Start call to try again." },

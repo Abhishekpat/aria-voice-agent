@@ -47,7 +47,8 @@ function Console({ config }: { config: AppConfig }) {
   });
   const control = useSettings(config, call.updateSettings);
   const { problem, notice, phase, startedAt, callId } = call.state;
-  const elapsed = useElapsed(phase === "live" ? startedAt : null);
+  const inCall = phase === "live" || phase === "reconnecting";
+  const elapsed = useElapsed(inCall ? startedAt : null);
 
   // Changing page keeps the keyboard and screen readers in step with the screen.
   const main = useRef<HTMLElement>(null);
@@ -67,7 +68,7 @@ function Console({ config }: { config: AppConfig }) {
           {(["call", "history", "quality"] as const).map((page) => (
             <a key={page} href={`#/${page}`} aria-current={route.page === page ? "page" : undefined}>
               {TITLES[page]}
-              {page === "call" && phase === "live" && route.page !== "call" && <span className="nav-timer">{clock(elapsed)}</span>}
+              {page === "call" && inCall && route.page !== "call" && <span className="nav-timer">{clock(elapsed)}</span>}
             </a>
           ))}
         </nav>

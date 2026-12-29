@@ -19,7 +19,25 @@ import { TTS_SAMPLE_RATE, type ReplyEvents, type SpokenReply, type VoiceStyle } 
 
 export interface CallStore extends OrderStore {
   listOrders(): Promise<Order[]>;
-  saveCall(id: string, body: CallBody, ended: boolean): Promise<void>;
+  saveCall(id: string, connection: number, body: CallBody, resume: ResumeData | null): Promise<boolean>;
+}
+/** What another connection, perhaps on another server, needs to go on with this call. */
+export interface ResumeData {
+  startedAt: number;
+  settings: VoiceSettings;
+  language: SpokenLanguage;
+  languagesHeard: SpokenLanguage[];
+  instructions: string[];
+  memory: ChatMessage[];
+  /** A waiting "shall I cancel?" is left out on purpose: after a dropped line she has to ask again. */
+  rules: Pick<CallState, "customerTurn" | "line" | "lastCustomerText" | "verifiedCustomer" | "activeOrderId" | "failedVerifications">;
+  verifiedOrderIds: string[];
+}
+export interface DroppedCall {
+  /** 1 for the first connection of a call, 2 for the one after it dropped, and so on. */
+  connection: number;
+  body: CallBody;
+  resume: ResumeData;
 }
 export interface CallDeps {
   store: CallStore;
@@ -28,7 +46,7 @@ export interface CallDeps {
   voice: { prepare(): void; close(): void; speak(style: VoiceStyle, events: ReplyEvents): Pick<SpokenReply, "say" | "finish" | "cancel"> };
   send(message: ServerMessage): void;
   sendAudio(frame: Buffer): void;
-  /** Called once, after everything about the call is saved. */
+  /** Called once, after everything about the call is saved. Not called if the call went on over another connection. */
   onEnded(id: string): void;
   /** Shortened in tests. */
   silenceMs?: number;
@@ -36,6 +54,8 @@ export interface CallDeps {
 
 const SILENCE_MS = 8000;
 const MAX_TOOL_ROUNDS = 4;
+/** Replies are numbered from here on each new connection, so sound from the old one is never mixed in. */
+const REPLIES_PER_CONNECTION = 10_000;
 /** Speech recognition may drop this many times in one call before Aria gives up. */
 const MAX_EAR_LOSSES = 3;
 /** If the customer starts again but no words follow, answer what there is after this long. */
@@ -81,20 +101,24 @@ function mostCommon<T>(values: T[]): T | undefined {
 export class CallSession {
   readonly id: string;
   private readonly deps: CallDeps;
-  private readonly startedAt = Date.now();
+  private readonly dropped: DroppedCall | null;
+  private readonly startedAt: number;
   private readonly state: CallState = newCallState();
-  private readonly transcript: TranscriptLine[] = [];
-  private readonly memory: ChatMessage[] = [];
+  private readonly transcript: TranscriptLine[];
+  private readonly memory: ChatMessage[];
   private settings: VoiceSettings;
   private language: SpokenLanguage;
   private stt: (SttStream & { provider: string }) | null = null;
   private reply: Reply | null = null;
-  private replyCount = 0;
+  private replyCount: number;
   private heldAnswer = "";
   private checkedIn = false;
   private modelFailures = 0;
   private earLosses = 0;
+  /** Nothing more is heard or said. The call may still go on over another connection. */
   private ended = false;
+  /** The call is over for good. */
+  private closed = false;
   private silenceTimer: NodeJS.Timeout | undefined;
   private limitTimer: NodeJS.Timeout | undefined;
   private playbackTimer: NodeJS.Timeout | undefined;
@@ -107,35 +131,69 @@ export class CallSession {
   private noiseFloor = 200;
   /** Null when the microphone was too quiet to tell, so no made-up response time is shown. */
   private speechEndedAt: number | null = null;
-  private saving: Promise<void> = Promise.resolve();
-  private readonly instructions = new Set<string>();
-  private readonly languagesHeard: SpokenLanguage[] = [];
+  private saving: Promise<boolean> = Promise.resolve(true);
+  private readonly instructions: Set<string>;
+  private readonly languagesHeard: SpokenLanguage[];
 
-  constructor(id: string, settings: VoiceSettings, deps: CallDeps) {
+  /** `dropped` is a call whose connection was lost. Without it, this is a new call. */
+  constructor(id: string, settings: VoiceSettings, deps: CallDeps, dropped: DroppedCall | null = null) {
+    const before = dropped?.resume;
     this.id = id;
     this.settings = settings;
     this.deps = deps;
-    this.language = settings.language === "Auto" ? "English" : settings.language;
+    this.dropped = dropped;
+    this.startedAt = before?.startedAt ?? Date.now();
+    this.transcript = dropped?.body.transcript ?? [];
+    this.memory = before?.memory ?? [];
+    this.instructions = new Set(before?.instructions);
+    this.languagesHeard = before?.languagesHeard ?? [];
+    this.replyCount = ((dropped?.connection ?? 1) - 1) * REPLIES_PER_CONNECTION;
+    this.language = settings.language === "Auto" ? before?.language ?? "English" : settings.language;
+    if (dropped && before) {
+      const { events, handoff } = dropped.body;
+      Object.assign(this.state, before.rules, { events, handoff, verifiedOrderIds: new Set(before.verifiedOrderIds) });
+    }
     this.rememberInstructions();
+  }
+
+  get isOver(): boolean {
+    return this.closed;
   }
 
   private rememberInstructions(): void {
     if (this.settings.customInstructions.trim()) this.instructions.add(this.settings.customInstructions.trim());
   }
 
-  async start(): Promise<void> {
+  /** `key` is what the browser must show to go on with this call after a dropped connection. */
+  async start(key: string): Promise<void> {
     this.deps.voice.prepare();
     await this.connectStt();
     if (this.ended) return;
-    this.deps.send({ type: "ready", callId: this.id, startedAt: new Date(this.startedAt).toISOString(), sampleRate: TTS_SAMPLE_RATE });
+    if (this.dropped) {
+      this.deps.send({ type: "resumed", lines: this.transcript, events: this.state.events, handoff: this.state.handoff, settings: this.settings });
+    } else {
+      this.deps.send({ type: "ready", callId: this.id, key, startedAt: new Date(this.startedAt).toISOString(), sampleRate: TTS_SAMPLE_RATE });
+    }
     this.deps.send({ type: "orders", orders: await this.deps.store.listOrders() });
     this.limitTimer = setTimeout(() => {
       if (this.patience) clearTimeout(this.patience);
       this.patience = null;
       this.stopReply();
       this.sayFixed(FIXED_LINES.timeLimit[this.language], "TIME_LIMIT");
-    }, config.maxCallMinutes * 60_000);
+    }, Math.max(0, config.maxCallMinutes * 60_000 - this.clock()));
+    if (this.dropped) return this.goOn();
     this.sayFixed(FIXED_LINES.greeting[this.settings.tone][this.language]);
+    void this.save(false);
+  }
+
+  /** The line is back. Aria says so, then answers if the customer was still waiting for a reply. */
+  private goOn(): void {
+    const last = this.memory.at(-1)?.role;
+    const sorry = FIXED_LINES.dropped[this.language];
+    if (last !== "user" && last !== "tool") return this.sayFixed(`${sorry} ${FIXED_LINES.goOn[this.language]}`);
+    const reply = this.startReply();
+    this.say(reply, sorry);
+    void this.think(reply);
   }
 
   /* ---------- From the browser ---------- */
@@ -279,6 +337,7 @@ export class CallSession {
     this.state.lastCustomerText = whole;
     if (sameTurn && this.memory.at(-1)?.role === "user") this.memory.pop();
     this.memory.push({ role: "user", content: clarifyNumbers(whole) });
+    void this.save(false);
     this.answerIn(patienceMs(whole));
     if (this.state.verifiedOrderIds.size === 0 && phoneDigitsMayFollow(whole)) this.hold(DIGITS_MAY_FOLLOW_MS);
   }
@@ -417,11 +476,7 @@ export class CallSession {
   private interrupt(): void {
     const reply = this.reply;
     if (!reply?.audibleAt) return;
-    const heard = heardPart(reply.text, Date.now() - reply.audibleAt, this.expectedMs(reply));
-    if (reply.line) {
-      Object.assign(reply.line, { text: heard || "…", interrupted: true });
-      this.deps.send({ type: "line", line: reply.line });
-    }
+    const heard = this.cutLine(reply);
     this.forget(reply);
     // Only "…" marks the cut: the model once read a longer note aloud.
     this.memory.push({ role: "assistant", content: `${heard}…` });
@@ -431,6 +486,16 @@ export class CallSession {
     this.stopReply();
     this.setStatus("listening");
     this.restartSilenceTimer();
+  }
+
+  /** Shortens Aria's transcript line to what the customer heard, and returns that. */
+  private cutLine(reply: Reply): string {
+    const heard = heardPart(reply.text, Date.now() - (reply.audibleAt ?? Date.now()), this.expectedMs(reply));
+    if (reply.line) {
+      Object.assign(reply.line, { text: heard || "…", interrupted: true });
+      this.deps.send({ type: "line", line: reply.line });
+    }
+    return heard;
   }
 
   /** The model must not believe it said something the customer never heard. */
@@ -468,6 +533,7 @@ export class CallSession {
         for (const call of calls) results.push(await this.useTool(call));
         // Added in one step: a tool call without its result right after it is an error for the model.
         this.memory.push(entry, ...results);
+        void this.save(false);
         signal.throwIfAborted();
       }
       if (!reply.text) this.say(reply, FIXED_LINES.repeat[reply.language]);
@@ -575,12 +641,41 @@ export class CallSession {
 
   async end(reason: EndReason): Promise<void> {
     if (this.ended) return;
+    this.stopEverything();
+    await this.close(reason);
+  }
+
+  /** The connection dropped. Everything stops, but the call stays open so that the browser can come back to it. */
+  async pause(): Promise<void> {
+    if (this.ended) return;
+    const reply = this.reply;
+    if (reply?.endAfter) return this.end(reply.endAfter); // she was already saying goodbye
+    const heardAll = reply?.audibleAt && reply.audioComplete && Date.now() - reply.audibleAt >= reply.audioMs;
+    if (reply && !heardAll) {
+      this.cutLine(reply);
+      this.forget(reply);
+    }
+    this.stopEverything();
+    await this.save(false);
+  }
+
+  /** The browser did not come back after `pause`. */
+  giveUp(): Promise<void> {
+    return this.close("DISCONNECTED");
+  }
+
+  private stopEverything(): void {
     this.ended = true;
     for (const timer of [this.silenceTimer, this.limitTimer, this.playbackTimer, this.duckTimer, this.patience ?? undefined]) clearTimeout(timer);
     this.stopReply();
     this.stt?.close();
     this.deps.voice.close();
-    await this.save(true, reason);
+  }
+
+  private async close(reason: EndReason): Promise<void> {
+    if (this.closed) return;
+    this.closed = true;
+    if (!(await this.save(true, reason))) return; // the call went on over another connection
     this.deps.send({ type: "call_ended", callId: this.id, reason });
     this.deps.onEnded(this.id);
   }
@@ -596,21 +691,32 @@ export class CallSession {
   }
 
   /** Saves run one after another, so an older one can never overwrite a newer one. */
-  private save(ended: boolean, reason: EndReason | null = null): Promise<void> {
+  private save(ended: boolean, reason: EndReason | null = null): Promise<boolean> {
     this.saving = this.saving.then(() => this.write(ended, reason));
     return this.saving;
   }
 
-  private async write(ended: boolean, reason: EndReason | null): Promise<void> {
+  /** False only if a newer connection now has this call. */
+  private async write(ended: boolean, reason: EndReason | null): Promise<boolean> {
     try {
-      await this.deps.store.saveCall(this.id, {
+      return await this.deps.store.saveCall(this.id, this.dropped?.connection ?? 1, {
         endReason: reason, transcript: this.transcript, events: this.state.events, handoff: this.state.handoff,
         record: null, quality: null, overview: null, customInstructions: this.allInstructions(),
-      }, ended);
+      }, ended ? null : this.resumeData());
     } catch (error) {
       console.error(`[call ${this.id}] could not save:`, error);
       if (ended) this.deps.send({ type: "notice", message: "This call could not be saved to history." });
+      return true;
     }
+  }
+
+  private resumeData(): ResumeData {
+    const { customerTurn, line, lastCustomerText, verifiedCustomer, activeOrderId, failedVerifications, verifiedOrderIds } = this.state;
+    return {
+      startedAt: this.startedAt, settings: this.settings, language: this.language, languagesHeard: this.languagesHeard,
+      instructions: [...this.instructions], memory: this.memory, verifiedOrderIds: [...verifiedOrderIds],
+      rules: { customerTurn, line, lastCustomerText, verifiedCustomer, activeOrderId, failedVerifications },
+    };
   }
 
   private addLine(line: Omit<TranscriptLine, "n" | "atMs">): TranscriptLine {

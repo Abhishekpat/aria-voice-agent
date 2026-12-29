@@ -142,6 +142,8 @@ export const FIXED_LINES = {
     Hindi: "इस कॉल का समय पूरा हो गया है। और मदद चाहिए तो कृपया दोबारा कॉल कीजिए। नमस्ते!",
     Hinglish: "इस call का time limit पूरा हो गया है। और help चाहिए तो please दोबारा call कीजिए। Bye!",
   } satisfies Lines,
+  dropped: { English: "Sorry, the line dropped for a moment.", Hindi: "माफ़ कीजिए, लाइन एक पल के लिए कट गई थी।", Hinglish: "Sorry, line एक पल के लिए कट गई थी।" } satisfies Lines,
+  goOn: { English: "Please go on.", Hindi: "जी, आप बताइए।", Hinglish: "जी, आप बताइए।" } satisfies Lines,
   repeat: { English: "Sorry, could you say that again?", Hindi: "माफ़ कीजिए, क्या आप फिर से बोलेंगे?", Hinglish: "Sorry, क्या आप फिर से बोलेंगे?" } satisfies Lines,
   trouble: {
     English: "Sorry, I'm having a technical problem on my side. Could you say that once more?",

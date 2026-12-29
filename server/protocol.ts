@@ -3,7 +3,9 @@ import type {
   Handoff, Order, StoredCall, ToolEvent, TranscriptLine, VoiceSettings,
 } from "./domain/types.ts";
 
-/* ---------- WebSocket: /ws, one connection per call ----------
+/* ---------- WebSocket: /ws ----------
+
+   One connection per call. If it drops, the browser opens another and sends `resume` to go on with the same call.
 
    Audio is binary, everything else is JSON.
    Browser to server: microphone as PCM16 little-endian, mono, 16 kHz, about 40 ms per message.
@@ -20,11 +22,14 @@ export type ErrorCode =
   | "NOT_CONFIGURED"   // the server has no API keys
   | "BUSY"             // too many calls at once for the free plan
   | "PROVIDER_DOWN"    // speech or language provider failed and the backup did too
+  | "CALL_OVER"        // too late to resume: the call has already ended
   | "BAD_MESSAGE"
   | "SERVER_ERROR";
 
 export type ClientMessage =
   | { type: "start"; settings: VoiceSettings }
+  /** First message on a new connection after the old one dropped. `end` hangs up at once. */
+  | { type: "resume"; callId: string; key: string; settings: VoiceSettings; end: boolean }
   /** Sent on every change. Takes effect from Aria's next reply. */
   | { type: "settings"; settings: VoiceSettings }
   /** The first sample of a reply reached the speaker. This is what ends the response-time clock. */
@@ -36,7 +41,12 @@ export type ClientMessage =
   | { type: "strip"; strip: string; overview: string };
 
 export type ServerMessage =
-  | { type: "ready"; callId: string; startedAt: string; sampleRate: number }
+  /** `key` proves that a later `resume` comes from the same browser. */
+  | { type: "ready"; callId: string; key: string; startedAt: string; sampleRate: number }
+  /** The call goes on over this connection. Replaces everything on screen with what the server remembers. */
+  | { type: "resumed"; lines: TranscriptLine[]; events: ToolEvent[]; handoff: Handoff | null; settings: VoiceSettings }
+  /** Sent twice a second, so the browser notices a dead connection quickly. */
+  | { type: "alive" }
   | { type: "status"; status: CallStatus }
   /** Words heard so far in the customer's current sentence. Replaced by a `line` when they finish. */
   | { type: "partial"; text: string }

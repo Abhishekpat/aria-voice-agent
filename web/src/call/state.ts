@@ -9,6 +9,8 @@ export interface CallState {
   phase: Phase;
   callId: string | null;
   startedAt: number | null;
+  /** How long the finished call was. Null before and during a call. */
+  lengthMs: number | null;
   status: CallStatus;
   lines: TranscriptLine[];
   /** What the customer is saying right now. */
@@ -25,7 +27,7 @@ export interface CallState {
 }
 
 export const IDLE: CallState = {
-  phase: "idle", callId: null, startedAt: null, status: "listening", lines: [], partial: "", events: [],
+  phase: "idle", callId: null, startedAt: null, lengthMs: null, status: "listening", lines: [], partial: "", events: [],
   handoff: null, voices: null, applied: null, confirmed: null, sent: null, problem: null, notice: null,
 };
 
@@ -39,6 +41,11 @@ export function callReducer(state: CallState, action: CallAction): CallState {
     case "live":
       return {
         ...state, callId: action.callId, startedAt: action.startedAt, voices: action.voices,
+        confirmed: action.settings, sent: action.settings,
+      };
+    case "resumed":
+      return {
+        ...state, lines: action.lines, events: action.events, handoff: action.handoff, partial: "", status: "listening",
         confirmed: action.settings, sent: action.settings,
       };
     case "status":
@@ -69,7 +76,7 @@ export function callReducer(state: CallState, action: CallAction): CallState {
     case "dismiss":
       return { ...state, problem: null, notice: null };
     case "closed":
-      return { ...state, voices: null, partial: "" };
+      return { ...state, voices: null, partial: "", lengthMs: action.lengthMs };
     default:
       return state; // the session handles the rest itself
   }

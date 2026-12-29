@@ -16,6 +16,7 @@ const TURN = {
 const WAITING: Record<Exclude<Phase, "idle" | "live">, { word: string; hint: string }> = {
   asking: { word: "One moment", hint: "Choose Allow when Chrome asks for your microphone." },
   connecting: { word: "Calling", hint: "Connecting you to Aria." },
+  reconnecting: { word: "Reconnecting", hint: "The line dropped. Aria will go on from here." },
   ending: { word: "Goodbye", hint: "Saving the call." },
 };
 
@@ -32,11 +33,30 @@ interface Props {
 export function Stage({ call, config, orderId, onStart, onEnd }: Props) {
   const { phase } = call;
   const mood: Mood = phase === "live" ? call.status : "ready";
+  // After a call its transcript stays underneath, so the stage stays small and keeps the layout of a call.
+  const small = phase !== "idle" || call.lines.length > 0;
   return (
-    <section className={`stage stage-${mood}`} data-call={phase !== "idle"} aria-label="Call with Aria">
-      <Drop mood={mood} voices={call.voices} inCall={phase !== "idle"} />
-      {phase === "idle" ? <Ready config={config} orderId={orderId} onStart={onStart} /> : <InCall call={call} onEnd={onEnd} />}
+    <section className={`stage stage-${mood}`} data-call={small} aria-label="Call with Aria">
+      <Drop mood={mood} voices={call.voices} inCall={small} />
+      {phase !== "idle" ? <InCall call={call} onEnd={onEnd} />
+        : small ? <Finished call={call} onStart={onStart} />
+        : <Ready config={config} orderId={orderId} onStart={onStart} />}
     </section>
+  );
+}
+
+function Finished({ call, onStart }: Pick<Props, "call" | "onStart">) {
+  return (
+    <div className="incall">
+      <div>
+        <p className="incall-word">Call ended</p>
+        <p className="incall-hint">
+          {call.lengthMs !== null && `It lasted ${clock(call.lengthMs)}. `}
+          {call.callId && <a href={`#/history/${call.callId}`}>Open the record</a>}
+        </p>
+      </div>
+      <button className="call-button call-again" onClick={onStart}><Handset /> Start a new call</button>
+    </div>
   );
 }
 
@@ -64,7 +84,7 @@ function Ready({ config, orderId, onStart }: Pick<Props, "config" | "orderId" | 
 
 function InCall({ call, onEnd }: Pick<Props, "call" | "onEnd">) {
   const { phase } = call;
-  const elapsed = useElapsed(phase === "live" || phase === "ending" ? call.startedAt : null);
+  const elapsed = useElapsed(phase === "asking" || phase === "connecting" ? null : call.startedAt);
   const lastWait = call.lines.findLast((line) => line.latencyMs !== undefined)?.latencyMs;
   const { word, hint } = phase === "live" ? TURN[call.status] : WAITING[phase as keyof typeof WAITING];
   return (
@@ -78,7 +98,7 @@ function InCall({ call, onEnd }: Pick<Props, "call" | "onEnd">) {
         <div><dt>Last reply took</dt><dd>{lastWait === undefined ? "–" : seconds(lastWait)}</dd></div>
       </dl>
       <button className="call-button call-end" onClick={onEnd} disabled={phase === "ending"}>
-        <Handset /> {phase === "live" ? "End call" : phase === "ending" ? "Ending" : "Cancel"}
+        <Handset /> {phase === "live" || phase === "reconnecting" ? "End call" : phase === "ending" ? "Ending" : "Cancel"}
       </button>
     </div>
   );

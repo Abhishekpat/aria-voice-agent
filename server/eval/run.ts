@@ -23,7 +23,7 @@ interface Played { outcome: Outcome; firstWordMs: number[]; notices: string[]; e
 
 async function play(scenario: Scenario): Promise<Played> {
   const orders = new MemoryOrders();
-  const store = Object.assign(orders, { listOrders: async () => [...orders.orders.values()], saveCall: async () => {} });
+  const store = Object.assign(orders, { listOrders: async () => [...orders.orders.values()], saveCall: async () => true });
   const firstWordMs: number[] = [];
   const notices: string[] = [];
   let endReason: string | null = null;
@@ -65,7 +65,7 @@ async function play(scenario: Scenario): Promise<Played> {
     replyDone = () => { clearTimeout(timer); resolve(); };
   });
   const greeting = nextReply();
-  await session.start();
+  await session.start("key");
   await greeting;
   for (const line of scenario.customer) {
     if (endReason) break;

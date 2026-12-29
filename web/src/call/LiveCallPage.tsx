@@ -29,7 +29,7 @@ export function LiveCallPage({ config, control, call, orders }: Props) {
   // Before the first call the stage has the whole height. Then the transcript rises under it.
   const talking = call.state.phase !== "idle" || call.state.lines.length > 0;
   return (
-    <div className="call-page" data-pane={pane} data-idle={call.state.phase === "idle"}>
+    <div className="call-page" data-pane={pane} data-idle={!talking}>
       <h1 className="for-screen-readers">Live call</h1>
       <OrdersPanel orders={orders} chosen={orderId} onChoose={setOrderId} />
       <div className="center" data-talking={talking}>

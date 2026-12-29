@@ -6,7 +6,7 @@ import type { CallBody } from "../db.ts";
 import type { VoiceSettings } from "../domain/types.ts";
 import type { ServerMessage } from "../protocol.ts";
 import type { ChatEvent, ChatMessage } from "../voice/llm.ts";
-import { CallSession, type CallDeps } from "../voice/session.ts";
+import { CallSession, type CallDeps, type DroppedCall, type ResumeData } from "../voice/session.ts";
 import type { SttEvents } from "../voice/stt.ts";
 import type { ReplyEvents, VoiceStyle } from "../voice/tts.ts";
 import { MemoryOrders } from "./helpers.ts";
@@ -18,18 +18,25 @@ const calls = (name: string, args: object): ChatEvent[] =>
 
 class Store extends MemoryOrders {
   saved: CallBody[] = [];
+  /** What the database holds for the next connection. */
+  resume: ResumeData | null = null;
   async listOrders() { return [...this.orders.values()]; }
-  async saveCall(_id: string, body: CallBody) { this.saved.push(structuredClone(body)); }
+  async saveCall(_id: string, _connection: number, body: CallBody, resume: ResumeData | null) {
+    this.saved.push(structuredClone(body));
+    this.resume = structuredClone(resume);
+    return true;
+  }
+  dropped(): DroppedCall { return { connection: 2, body: this.saved.at(-1)!, resume: this.resume! }; }
 }
 
 /** A call with a fake ear, brain and mouth. `answers` are the model's replies in order. */
-async function startCall(answers: Answer[], options: { settings?: Partial<VoiceSettings>; silenceMs?: number; hearsGreeting?: boolean } = {}) {
+async function startCall(answers: Answer[], options: { settings?: Partial<VoiceSettings>; silenceMs?: number; hearsGreeting?: boolean; after?: Store } = {}) {
   const sent: ServerMessage[] = [];
   const requests: ChatMessage[][] = [];
   const styles: VoiceStyle[] = [];
   const spoken: string[] = [];
   const audio: Buffer[] = [];
-  const store = new Store();
+  const store = options.after ?? new Store();
   let ear!: SttEvents;
   let endedId = "";
   const deps: CallDeps = {
@@ -57,7 +64,7 @@ async function startCall(answers: Answer[], options: { settings?: Partial<VoiceS
     send: (message) => { sent.push(structuredClone(message)); },
     sendAudio: (frame) => { audio.push(frame); }, onEnded: (id) => { endedId = id; },
   };
-  const session = new CallSession("CALL-0001", { ...DEFAULT_SETTINGS, ...options.settings }, deps);
+  const session = new CallSession("CALL-0001", { ...DEFAULT_SETTINGS, ...options.settings }, deps, options.after?.dropped());
   const currentReply = () => sent.findLast((m) => m.type === "reply_start")!.replyId;
   const call = {
     session, sent, requests, styles, spoken, audio, store,
@@ -72,7 +79,7 @@ async function startCall(answers: Answer[], options: { settings?: Partial<VoiceS
     finishes() { session.onMessage({ type: "playback_ended", replyId: currentReply(), playedMs: 1 }); return sleep(5); },
     async plays() { await call.starts(); await call.finishes(); },
   };
-  await session.start();
+  await session.start("key");
   await sleep(5);
   if (options.hearsGreeting !== false) await call.plays();
   return call;
@@ -321,4 +328,51 @@ test("the call goes on when speech recognition drops, but not for ever", async (
   await sleep(20);
   assert.ok(call.sent.some((m) => m.type === "error" && m.code === "PROVIDER_DOWN"));
   assert.equal(call.ended(), "CALL-0001", "the call is still saved");
+});
+
+test("a dropped call goes on: she says sorry, answers the waiting question, and still knows the caller", async () => {
+  const first = await startCall([
+    calls("get_order_details", { order_id: "103", phone_last4: "1177" }), says("It is being packed."), says("Free from ₹499."),
+  ]);
+  await first.hear("where is order 103, 1177");
+  await first.plays();
+  await first.hear("and shipping");
+  await first.session.pause(); // the line drops before the answer is heard
+  assert.equal(first.ended(), "", "the call is not over");
+
+  const second = await startCall([says("Free from ₹499."), calls("cancel_order", { order_id: "ORD-103" }), says("Shall I cancel ORD-103?")],
+    { after: first.store, hearsGreeting: false });
+  const back = second.sent.find((m) => m.type === "resumed");
+  assert.deepEqual(back?.lines.map((l) => l.text).slice(1), ["where is order 103, 1177", "It is being packed.", "and shipping"]);
+  await second.plays();
+  assert.equal(second.lines().at(-1), "aria: Sorry, the line dropped for a moment. Free from ₹499.");
+  assert.ok(second.sent.some((m) => m.type === "reply_start" && m.replyId > 10_000), "reply numbers never repeat");
+  await second.hear("cancel it please");
+  assert.equal(second.session.snapshot().state.events.at(-1)?.code, "CONFIRMATION_REQUIRED", "verified before the drop still counts");
+  await finish(second);
+});
+
+test("a yes given after a dropped line does not cancel: she has to ask again", async () => {
+  const first = await startCall([
+    calls("get_order_details", { order_id: "103", phone_last4: "1177" }), calls("cancel_order", { order_id: "ORD-103" }), says("Shall I cancel ORD-103?"),
+  ]);
+  await first.hear("cancel 103, 1177");
+  await first.plays();
+  await first.session.pause();
+
+  const second = await startCall([calls("cancel_order", { order_id: "ORD-103" }), says("Shall I cancel ORD-103?")], { after: first.store });
+  assert.equal(second.lines().at(-1), "aria: Sorry, the line dropped for a moment. Please go on.");
+  await second.hear("yes");
+  assert.equal(second.store.orders.get("ORD-103")!.status, "Processing");
+  assert.equal(second.session.snapshot().state.events.at(-1)?.code, "CONFIRMATION_REQUIRED");
+  await finish(second);
+});
+
+test("a line that drops during the goodbye simply ends the call", async () => {
+  const call = await startCall([calls("transfer_to_human", { reason: "CUSTOMER_REQUEST", summary: "Wants a person" }), says("I'm connecting you now.")]);
+  await call.hear("I want a person");
+  await call.starts();
+  await call.session.pause();
+  assert.equal(call.ended(), "CALL-0001");
+  assert.equal(call.store.saved.at(-1)!.endReason, "HANDOFF");
 });

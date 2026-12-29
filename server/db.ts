@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { SEED_ORDERS } from "./domain/seed-orders.ts";
 import type { OrderStore } from "./domain/tools.ts";
 import type { CallRecord, Order, StoredCall } from "./domain/types.ts";
+import type { DroppedCall, ResumeData } from "./voice/session.ts";
 
 type Row = Record<string, unknown>;
 interface Sql {
@@ -39,6 +40,9 @@ const SCHEMA = [
      body JSONB NOT NULL DEFAULT '{}',
      strip BYTEA
    )`,
+  // For going on with a call after its connection dropped. `connection` counts them, and only the newest may write.
+  `ALTER TABLE calls ADD COLUMN IF NOT EXISTS key TEXT, ADD COLUMN IF NOT EXISTS resume JSONB,
+     ADD COLUMN IF NOT EXISTS connection INTEGER NOT NULL DEFAULT 1`,
   // A counter row, not a sequence: Postgres sequences skip 32 numbers after every hard stop.
   `CREATE TABLE IF NOT EXISTS call_counter (only_row BOOLEAN PRIMARY KEY DEFAULT true CHECK (only_row), last INTEGER NOT NULL)`,
   `INSERT INTO call_counter (last) SELECT COALESCE(MAX(substr(id, 6)::int), 0) FROM calls ON CONFLICT DO NOTHING`,
@@ -116,19 +120,32 @@ export class Database implements OrderStore {
     }
   }
 
-  async startCall(): Promise<string> {
+  async startCall(key: string): Promise<string> {
     const { rows } = await this.sql.query(
       `WITH next AS (UPDATE call_counter SET last = last + 1 RETURNING last::text AS n)
-       INSERT INTO calls (id) SELECT 'CALL-' || lpad(n, GREATEST(4, length(n)), '0') FROM next RETURNING id`,
+       INSERT INTO calls (id, key) SELECT 'CALL-' || lpad(n, GREATEST(4, length(n)), '0'), $1 FROM next RETURNING id`, [key],
     );
     return rows[0]!.id as string;
   }
 
-  async saveCall(id: string, body: CallBody, ended: boolean): Promise<void> {
-    await this.sql.query(
-      `UPDATE calls SET body = $2, ended_at = CASE WHEN $3 THEN COALESCE(ended_at, now()) ELSE ended_at END WHERE id = $1`,
-      [id, JSON.stringify(body), ended],
+  /** Null `resume` means the call is over. Returns false if a newer connection has taken the call. */
+  async saveCall(id: string, connection: number, body: CallBody, resume: ResumeData | null): Promise<boolean> {
+    const { rows } = await this.sql.query(
+      `UPDATE calls SET body = $3, resume = $4, ended_at = CASE WHEN $4::jsonb IS NULL THEN now() END
+       WHERE id = $1 AND connection = $2 AND ended_at IS NULL RETURNING id`,
+      [id, connection, JSON.stringify(body), resume && JSON.stringify(resume)],
     );
+    return rows.length === 1;
+  }
+
+  /** Gives a call that is still open to a new connection. One statement, so two connections cannot both get it. */
+  async takeOver(id: string, key: string): Promise<DroppedCall | null> {
+    const { rows } = await this.sql.query(
+      `UPDATE calls SET connection = connection + 1
+       WHERE id = $1 AND key = $2 AND ended_at IS NULL AND resume IS NOT NULL RETURNING connection, body, resume`,
+      [String(id), String(key)],
+    );
+    return (rows[0] as unknown as DroppedCall | undefined) ?? null;
   }
 
   /** Adds what is written after the call without touching the rest. */

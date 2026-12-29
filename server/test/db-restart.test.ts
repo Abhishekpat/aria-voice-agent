@@ -17,9 +17,9 @@ test("orders and calls survive a restart, and reset restores only the orders", {
     let db = await Database.open({ localDir: dir });
     assert.equal((await db.listOrders()).length, 6);
     assert.equal(await db.cancelIfProcessing("ORD-103"), true);
-    const id = await db.startCall();
+    const id = await db.startCall("key");
     assert.equal(id, "CALL-0001");
-    await db.saveCall(id, body("मेरा ऑर्डर ₹850"), true);
+    await db.saveCall(id, 1, body("मेरा ऑर्डर ₹850"), null);
     await db.close();
 
     db = await Database.open({ localDir: dir });
@@ -28,7 +28,7 @@ test("orders and calls survive a restart, and reset restores only the orders", {
     await db.resetOrders();
     assert.equal((await db.get("ORD-103"))?.status, "Processing");
     assert.equal((await db.listCalls()).length, 1);
-    assert.equal(await db.startCall(), "CALL-0002");
+    assert.equal(await db.startCall("key"), "CALL-0002");
     await db.close();
   } finally {
     rmSync(dir, { recursive: true, force: true });
